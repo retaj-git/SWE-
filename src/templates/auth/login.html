@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Login - Campus Event & Club Hub{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-5">
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <h3 class="text-center fw-bold mb-1">Campus Event & Club Hub</h3>
+                <p class="text-center text-muted mb-4">Sign in with your Zewail City account</p>
+
+                <form method="POST" action="{{ url_for('auth.login') }}">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">University Email</label>
+                        <input type="email" name="university_email" class="form-control"
+                               placeholder="s-nada.kulaib@zewailcity.edu.eg" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Password</label>
+                        <input type="password" name="password" class="form-control"
+                               placeholder="********" required>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100 fw-semibold">Login</button>
+                </form>
+
+                <div class="text-center mt-3">
+                    <small class="text-muted">New student? <a href="{{ url_for('auth.register') }}">Create an account</a></small>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mt-3 border-0 bg-white shadow-sm">
+            <div class="card-body py-2 px-3 small">
+                <strong>Quick Test Accounts (Password: <code>123456</code>):</strong>
+                <ul class="mb-0 mt-1">
+                    <li><strong>Student:</strong> <code>s-nada.kulaib@zewailcity.edu.eg</code></li>
+                    <li><strong>Club Leader:</strong> <code>leader@zewailcity.edu.eg</code></li>
+                    <li><strong>System Admin:</strong> <code>admin@zewailcity.edu.eg</code></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
