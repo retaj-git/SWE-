@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Audit Expenses{% endblock %}
+
+{% block content %}
+<h4 class="fw-bold mb-3">Budget Allocation &amp; Expense Auditing</h4>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white fw-bold">Allocate Semester Budget</div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('finance.allocate_budget') }}" class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Club</label>
+                <select name="club_id" class="form-select" required>
+                    {% for club in clubs %}
+                    <option value="{{ club.clubID }}">{{ club.clubName }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Semester</label>
+                <input type="text" name="academic_semester" class="form-control" value="Fall 2026" required>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Allocated Amount (EGP)</label>
+                <input type="number" step="0.01" min="0.01" name="allocated_amount" class="form-control" required>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <button type="submit" class="btn btn-success w-100">Save</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white fw-bold">Club Budgets</div>
+    <div class="card-body p-0">
+        <table class="table mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>#</th>
+                    <th>Club</th>
+                    <th>Semester</th>
+                    <th>Allocated</th>
+                    <th>Remaining</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for b in budgets %}
+                <tr>
+                    <td>#{{ b.budgetID }}</td>
+                    <td>{{ club_names.get(b.clubID, 'Club ' ~ b.clubID) }}</td>
+                    <td>{{ b.academicSemester }}</td>
+                    <td>{{ "%.2f"|format(b.allocatedAmount) }} EGP</td>
+                    <td class="text-success fw-semibold">{{ "%.2f"|format(b.remainingBalance) }} EGP</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="text-center text-muted py-3">No budgets allocated yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0">
+    <div class="card-header bg-white fw-bold">Expense Requests</div>
+    <div class="card-body p-0">
+        <table class="table mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>#</th>
+                    <th>Budget</th>
+                    <th>Category</th>
+                    <th>Amount</th>
+                    <th>Receipt</th>
+                    <th>Status / Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in expenses %}
+                <tr>
+                    <td>#{{ item.expenseID }}</td>
+                    <td>#{{ item.budgetID }}</td>
+                    <td>{{ item.category }}</td>
+                    <td>{{ "%.2f"|format(item.amount) }} EGP</td>
+                    <td><a href="{{ url_for('static', filename=item.receiptImagePath) }}" target="_blank">View</a></td>
+                    <td>
+                        {% if item.auditStatus == 'Pending Audit' %}
+                        <form method="POST" action="{{ url_for('finance.expense_decision', expense_id=item.expenseID) }}" class="d-inline">
+                            <input type="hidden" name="decision" value="approve">
+                            <button type="submit" class="btn btn-sm btn-success">Approve</button>
+                        </form>
+                        <form method="POST" action="{{ url_for('finance.expense_decision', expense_id=item.expenseID) }}" class="d-inline">
+                            <input type="hidden" name="decision" value="reject">
+                            <button type="submit" class="btn btn-sm btn-danger">Reject</button>
+                        </form>
+                        {% elif item.auditStatus == 'Approved' %}
+                        <span class="badge bg-success">Approved</span>
+                        {% else %}
+                        <span class="badge bg-danger">Rejected</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-3">No expense requests yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
