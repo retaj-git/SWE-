@@ -22,13 +22,19 @@ def verify_role_access(*allowed_roles):
 
 @auth_bp.app_errorhandler(403)
 def forbidden_error(error):
-    return (
-        render_template("base.html")
-        and "<div class='container mt-5'><div class='alert alert-danger'>"
-        "<h4>403 Forbidden</h4><p>You do not have permission to access this page.</p>"
-        "<a href='/profile' class='btn btn-dark btn-sm'>Back to Profile</a></div></div>",
-        403,
-    )
+    return render_template("errors/403.html"), 403
+
+
+@auth_bp.route("/")
+def index():
+    if "user_id" in session:
+        role = session.get("role")
+        if role == "SystemAdmin":
+            return redirect(url_for("clubs.admin_clubs"))
+        elif role == "ClubLeader":
+            return redirect(url_for("clubs.club_portal"))
+        return redirect(url_for("auth.profile"))
+    return redirect(url_for("auth.login"))
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
