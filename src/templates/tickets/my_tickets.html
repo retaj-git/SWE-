@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}My Digital Tickets{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0">My Digital Tickets & Registrations</h3>
+        <small class="text-muted">Present your QR code at the event entrance for instant check-in</small>
+    </div>
+    <a href="{{ url_for('events.events_feed') }}" class="btn btn-dark btn-sm">Browse More Events</a>
+</div>
+
+{% if registrations %}
+<div class="row g-4">
+    {% for reg in registrations %}
+    <div class="col-md-6 col-lg-4">
+        <div class="card h-100 shadow-sm border-0">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="badge bg-primary">{{ reg.event.category }}</span>
+                {% if reg.attendanceStatus == 'Present' %}
+                    <span class="badge bg-secondary">Checked In (Used)</span>
+                {% elif reg.attendanceStatus == 'Registered' %}
+                    <span class="badge bg-success">Confirmed Ticket</span>
+                {% elif reg.attendanceStatus == 'Waitlisted' %}
+                    <span class="badge bg-warning text-dark">Waitlist #{{ reg.waitlistPosition }}</span>
+                {% endif %}
+            </div>
+
+            <div class="card-body d-flex flex-column text-center">
+                <h5 class="fw-bold mb-1">{{ reg.event.title }}</h5>
+                <p class="text-muted small mb-2">By {{ reg.event.club.clubName }}</p>
+
+                <div class="small text-muted mb-3">
+                    <div><strong>Date:</strong> {{ reg.event.eventDate }} | {{ reg.event.timeSlot }}</div>
+                    <div><strong>Venue:</strong> {{ reg.event.venueLocation }}</div>
+                </div>
+
+                {% if reg.ticket %}
+                    <div class="border rounded p-3 bg-light mb-3 d-flex flex-column align-items-center">
+                        <div id="qrcode-{{ reg.ticket.ticketID }}"
+                             class="qr-container bg-white p-2 rounded shadow-sm mb-2"
+                             data-payload="{{ reg.ticket.qrCodePayload }}"></div>
+                        <code class="small text-dark user-select-all">{{ reg.ticket.qrCodePayload }}</code>
+                        <button type="button"
+                                class="btn btn-link btn-sm text-decoration-none p-0 mt-1 copy-payload-btn"
+                                data-payload="{{ reg.ticket.qrCodePayload }}">
+                            Copy Ticket Code
+                        </button>
+                    </div>
+                {% else %}
+                    <div class="alert alert-warning small my-auto">
+                        You are <strong>#{{ reg.waitlistPosition }}</strong> on the waitlist. Your QR ticket will be issued automatically if a seat opens up.
+                    </div>
+                {% endif %}
+
+                <div class="mt-auto d-flex gap-2 justify-content-center">
+                    <a href="{{ url_for('events.event_details', event_id=reg.event.eventID) }}"
+                       class="btn btn-outline-dark btn-sm">Event Details</a>
+
+                    {% if reg.attendanceStatus != 'Present' %}
+                    <form method="POST"
+                          action="{{ url_for('registration.cancel_registration', registration_id=reg.registrationID) }}"
+                          onsubmit="return confirm('Are you sure you want to cancel this registration?');">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="card shadow-sm border-0 text-center py-5">
+    <div class="card-body">
+        <h5 class="fw-bold mb-1">No Active Tickets Yet</h5>
+        <p class="text-muted mb-3">Register for an upcoming campus event to generate your digital QR pass.</p>
+        <a href="{{ url_for('events.events_feed') }}" class="btn btn-success btn-sm">Explore Events</a>
+    </div>
+</div>
+{% endif %}
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll(".qr-container").forEach((el) => {
+        const payload = el.getAttribute("data-payload");
+        if (payload && typeof QRCode !== "undefined") {
+            new QRCode(el, {
+                text: payload,
+                width: 150,
+                height: 150,
+                colorDark: "#111827",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        }
+    });
+
+    document.querySelectorAll(".copy-payload-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const payload = btn.getAttribute("data-payload");
+            navigator.clipboard.writeText(payload).then(() => {
+                const original = btn.textContent;
+                btn.textContent = "Copied!";
+                setTimeout(() => { btn.textContent = original; }, 1500);
+            });
+        });
+    });
+});
+</script>
+{% endblock %}

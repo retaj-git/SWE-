@@ -43,24 +43,32 @@
                         <p class="mb-2 small"><strong>Time Slot:</strong> {{ event.timeSlot }}</p>
                         <p class="mb-3 small"><strong>Location:</strong> {{ event.venueLocation }}</p>
 
-                        <!-- Registration Action Hook (For Shrouk - FR-06 & FR-07) -->
+                        <!-- Registration Action Hook (FR-06 & FR-07) -->
                         {% if session.get('role') == 'Student' %}
                             {% if user_registration %}
                                 <div class="alert alert-success py-2 small mb-2">
-                                    You are registered! (Status: <strong>{{ user_registration.attendanceStatus }}</strong>)
+                                    Status: <strong>{{ user_registration.attendanceStatus }}</strong>
+                                    {% if user_registration.attendanceStatus == 'Waitlisted' %}
+                                        (Position #{{ user_registration.waitlistPosition }})
+                                    {% endif %}
                                 </div>
-                            {% elif event.availableSeats > 0 %}
-                                {% if registration_endpoint_ready %}
+                                <a href="{{ url_for('registration.my_tickets') }}" class="btn btn-outline-success btn-sm w-100">
+                                    View My Digital Ticket
+                                </a>
+                            {% elif registration_endpoint_ready %}
+                                {% if event.availableSeats > 0 %}
                                     <form method="POST" action="{{ url_for('registration.register_event', event_id=event.eventID) }}">
                                         <button type="submit" class="btn btn-success w-100 fw-semibold">Register Now</button>
                                     </form>
                                 {% else %}
-                                    <button type="button" class="btn btn-success w-100 fw-semibold" disabled>
-                                        Register Now (Coming Soon)
-                                    </button>
+                                    <form method="POST" action="{{ url_for('registration.register_event', event_id=event.eventID) }}">
+                                        <button type="submit" class="btn btn-warning w-100 fw-semibold">Event Full - Join Waitlist</button>
+                                    </form>
                                 {% endif %}
                             {% else %}
-                                <button type="button" class="btn btn-danger w-100" disabled>Event Full</button>
+                                <button type="button" class="btn btn-success w-100 fw-semibold" disabled>
+                                    Register Now (Coming Soon)
+                                </button>
                             {% endif %}
                         {% endif %}
                     </div>

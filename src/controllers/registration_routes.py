@@ -1,96 +1,170 @@
-
-import base64
-from io import BytesIO
-
-import qrcode
-from flask import (
-    Blueprint,
-    render_template,
-    redirect,
-    url_for,
-    session,
-    flash
-)
-
+from datetime import datetime
+from flask import Blueprint, render_template, redirect, url_for, session, flash
+from extensions import db
+from models.event import Event
+from models.registration_ticket import EventRegistration, DigitalTicket
 from controllers.auth_routes import verify_role_access
-from repositories.repository_factory import RepositoryFactory
-
 
 registration_bp = Blueprint("registration", __name__)
 
 
-@registration_bp.route(
-    "/events/<int:event_id>/register",
-    methods=["POST"]
-)
+@registration_bp.route("/events/<int:event_id>/register", methods=["POST"])
 @verify_role_access("Student")
-def register_for_event(event_id):
-
-    registration_repository = RepositoryFactory.get_repository(
-        "registration"
-    )
+def register_event(event_id):
+    """FR-06 & FR-07: Register student with concurrency lock, waitlisting, and QR ticket issuance."""
+    user_id = session["user_id"]
 
     try:
-        success, message, registration, ticket = (
-            registration_repository.register_student(
-                session["user_id"],
-                event_id
-            )
-        )
+        # Lock event row during transaction to prevent race-condition overbooking
+        event = db.session.query(Event).filter_by(eventID=event_id).with_for_update().first()
+        if not event or event.status != "Published":
+            db.session.rollback()
+            flash("This event is not available for registration.", "danger")
+            return redirect(url_for("events.events_feed"))
 
-        if success:
-            flash(
-                "You have successfully registered for the event!",
-                "success"
+        # Check for existing active registration
+        existing = (
+            EventRegistration.query.filter_by(userID=user_id, eventID=event_id)
+            .filter(EventRegistration.attendanceStatus != "Cancelled")
+            .first()
+        )
+        if existing:
+            db.session.rollback()
+            flash("You are already registered or waitlisted for this event.", "warning")
+            return redirect(url_for("events.event_details", event_id=event_id))
+
+        # Case 1: Seats available -> Confirm registration & generate QR Digital Ticket
+        if event.availableSeats > 0:
+            event.decrementSeats()
+
+            registration = EventRegistration(
+                userID=user_id,
+                eventID=event_id,
+                registrationDate=datetime.now(),
+                attendanceStatus="Registered",
+                waitlistPosition=0,
             )
+            db.session.add(registration)
+            db.session.flush()  # Get registrationID before creating ticket
+
+            ticket = DigitalTicket(
+                registrationID=registration.registrationID,
+                qrCodePayload=DigitalTicket.generatePayload(event_id, user_id),
+                issuanceTimestamp=datetime.now(),
+                isUsed=False,
+            )
+            db.session.add(ticket)
+            db.session.commit()
+
+            flash("Registration confirmed! Your digital QR ticket is ready.", "success")
             return redirect(url_for("registration.my_tickets"))
 
-        if message == "event_not_found":
-            flash("Event not found.", "danger")
+        # Case 2: Event full -> Add to Waitlist (FR-06)
+        max_pos = (
+            db.session.query(db.func.max(EventRegistration.waitlistPosition))
+            .filter_by(eventID=event_id, attendanceStatus="Waitlisted")
+            .scalar()
+        ) or 0
+        next_position = max_pos + 1
 
-        elif message == "already_registered":
-            flash("You are already registered for this event.", "warning")
+        waitlist_reg = EventRegistration(
+            userID=user_id,
+            eventID=event_id,
+            registrationDate=datetime.now(),
+            attendanceStatus="Waitlisted",
+            waitlistPosition=next_position,
+        )
+        db.session.add(waitlist_reg)
+        db.session.commit()
 
-        elif message == "event_full":
-            flash("Sorry, this event is full.", "warning")
-
-        else:
-            flash("Registration failed.", "danger")
+        flash(f"Event is at full capacity. You have been added to the waitlist (Position #{next_position}).", "info")
+        return redirect(url_for("registration.my_tickets"))
 
     except Exception:
-        flash(
-            "An error occurred during registration. Please try again.",
-            "danger"
-        )
-
-    return redirect(url_for("events.events_feed"))
+        db.session.rollback()
+        flash("An error occurred while processing your registration. Please try again.", "danger")
+        return redirect(url_for("events.event_details", event_id=event_id))
 
 
-@registration_bp.route("/my-tickets", methods=["GET"])
+@registration_bp.route("/registrations/<int:registration_id>/cancel", methods=["POST"])
 @verify_role_access("Student")
+def cancel_registration(registration_id):
+    """Cancel registration and automatically promote the next waitlisted student."""
+    user_id = session["user_id"]
+    reg = EventRegistration.query.get_or_404(registration_id)
+
+    if reg.userID != user_id:
+        flash("Unauthorized action.", "danger")
+        return redirect(url_for("registration.my_tickets"))
+
+    if reg.attendanceStatus == "Present":
+        flash("Cannot cancel a registration after checking in.", "warning")
+        return redirect(url_for("registration.my_tickets"))
+
+    try:
+        event = db.session.query(Event).filter_by(eventID=reg.eventID).with_for_update().first()
+        was_registered = reg.attendanceStatus == "Registered"
+        old_waitlist_pos = reg.waitlistPosition
+
+        reg.attendanceStatus = "Cancelled"
+        reg.waitlistPosition = 0
+
+        if reg.ticket:
+            db.session.delete(reg.ticket)
+
+        if was_registered and event:
+            # Check if anyone is waiting on the waitlist
+            next_waitlisted = (
+                EventRegistration.query.filter_by(eventID=event.eventID, attendanceStatus="Waitlisted")
+                .order_by(EventRegistration.waitlistPosition.asc())
+                .first()
+            )
+            if next_waitlisted:
+                next_waitlisted.attendanceStatus = "Registered"
+                next_waitlisted.waitlistPosition = 0
+                promoted_ticket = DigitalTicket(
+                    registrationID=next_waitlisted.registrationID,
+                    qrCodePayload=DigitalTicket.generatePayload(event.eventID, next_waitlisted.userID),
+                    issuanceTimestamp=datetime.now(),
+                    isUsed=False,
+                )
+                db.session.add(promoted_ticket)
+
+                # Shift remaining waitlist positions up
+                remaining_waitlist = EventRegistration.query.filter_by(
+                    eventID=event.eventID, attendanceStatus="Waitlisted"
+                ).all()
+                for item in remaining_waitlist:
+                    if item.waitlistPosition > 1:
+                        item.waitlistPosition -= 1
+            else:
+                event.incrementSeats()
+
+        elif old_waitlist_pos > 0 and event:
+            remaining_waitlist = EventRegistration.query.filter_by(
+                eventID=event.eventID, attendanceStatus="Waitlisted"
+            ).all()
+            for item in remaining_waitlist:
+                if item.waitlistPosition > old_waitlist_pos:
+                    item.waitlistPosition -= 1
+
+        db.session.commit()
+        flash("Your registration has been cancelled.", "info")
+    except Exception:
+        db.session.rollback()
+        flash("Failed to cancel registration.", "danger")
+
+    return redirect(url_for("registration.my_tickets"))
+
+
+@registration_bp.route("/my-tickets")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
 def my_tickets():
-
-    registration_repository = RepositoryFactory.get_repository(
-        "registration"
+    """FR-07: Student Digital Ticket Wallet & Registration Status."""
+    registrations = (
+        EventRegistration.query.filter_by(userID=session["user_id"])
+        .filter(EventRegistration.attendanceStatus != "Cancelled")
+        .order_by(EventRegistration.registrationDate.desc())
+        .all()
     )
-
-    tickets = registration_repository.get_student_tickets(
-        session["user_id"]
-    )
-
-    for ticket in tickets:
-        qr = qrcode.make(ticket.qrCodePayload)
-
-        buffer = BytesIO()
-        qr.save(buffer, format="PNG")
-
-        qr_image = base64.b64encode(
-            buffer.getvalue()
-        ).decode("utf-8")
-
-        ticket.qr_image = qr_image
-
-    return render_template(
-        "tickets/my_tickets.html",
-        tickets=tickets
-    )
+    return render_template("tickets/my_tickets.html", registrations=registrations)
