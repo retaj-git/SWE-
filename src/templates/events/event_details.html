@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}
+{{ event.title }}
+{% endblock %}
+
+{% block content %}
+
+<a href="{{ url_for('events.events_list') }}" class="text-decoration-none">
+    Back to Events
+</a>
+
+<div class="details-card mt-3">
+
+    {% if event.poster_filename %}
+
+    <img
+        class="details-poster"
+        src="{{ url_for('static', filename='uploads/' ~ event.poster_filename) }}"
+        alt="{{ event.title }}"
+    >
+
+    {% endif %}
+
+    <div class="p-4">
+
+        <span class="category-pill">
+            {{ event.category }}
+        </span>
+
+        <h1 class="mt-3">
+            {{ event.title }}
+        </h1>
+
+        <p class="text-muted">
+            Organized by {{ event.club.club_name }}
+        </p>
+
+        <p class="event-full-description">
+            {{ event.description }}
+        </p>
+
+        <div class="row g-3 mt-3">
+
+            <div class="col-sm-6">
+                <div class="detail-item">
+                    <strong>Date</strong>
+                    <br>
+                    {{ event.event_date.strftime('%A, %d %B %Y') }}
+                </div>
+            </div>
+
+            <div class="col-sm-6">
+                <div class="detail-item">
+                    <strong>Time</strong>
+                    <br>
+                    {{ event.start_time.strftime('%H:%M') }}
+                    -
+                    {{ event.end_time.strftime('%H:%M') }}
+                </div>
+            </div>
+
+            <div class="col-sm-6">
+                <div class="detail-item">
+                    <strong>Venue</strong>
+                    <br>
+                    {{ event.venue_location }}
+                </div>
+            </div>
+
+            <div class="col-sm-6">
+                <div class="detail-item">
+                    <strong>Availability</strong>
+                    <br>
+                    {{ event.remaining_seats }}
+                    of
+                    {{ event.max_capacity }}
+                    seats remaining
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}
