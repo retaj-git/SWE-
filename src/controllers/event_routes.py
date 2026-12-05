@@ -1,15 +1,6 @@
-from flask import Blueprint, render_template, request, redirect, url_for, session, flash
-from extensions import db
-from controllers.auth_routes import verify_role_access
-
-event_bp = Blueprint("events", __name__)
-
 import os
 import uuid
-
 from datetime import date, time, timedelta
-from functools import wraps
-
 from flask import (
     Blueprint,
     current_app,
@@ -19,141 +10,79 @@ from flask import (
     request,
     session,
     url_for,
-    abort
 )
-
-from werkzeug.utils import secure_filename
-
-from src.models.models import db, User
-from src.models.user_club import StudentClub, ClubMembership, ClubAnnouncement
-from src.models.registration_ticket import EventRegistration
-from src.models.event import Event
-
+from extensions import db
+from models.user_club import User, StudentClub
+from models.event import Event
+from controllers.auth_routes import verify_role_access
 
 event_bp = Blueprint("events", __name__)
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+ALLOWED_POSTER_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+EVENT_CATEGORIES = ["Tech", "Academic", "Workshop", "Cultural", "Sports", "Social", "Other"]
 
 
-def current_user():
-    user_id = session.get("user_id")
-
-    if not user_id:
+def _save_poster(file_obj):
+    if not file_obj or not file_obj.filename:
         return None
+    if "." not in file_obj.filename:
+        raise ValueError("Invalid poster file format.")
+    ext = file_obj.filename.rsplit(".", 1)[1].lower()
+    if ext not in ALLOWED_POSTER_EXTENSIONS:
+        raise ValueError("Poster must be PNG, JPG, JPEG, or WEBP.")
 
-    return db.session.get(User, user_id)
+    upload_dir = os.path.join(current_app.root_path, "static", "uploads", "events")
+    os.makedirs(upload_dir, exist_ok=True)
 
-
-def login_required(view):
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if current_user() is None:
-            abort(401)
-
-        return view(*args, **kwargs)
-
-    return wrapped
-
-
-def club_leader_required(view):
-    @wraps(view)
-    @login_required
-    def wrapped(*args, **kwargs):
-        user = current_user()
-
-        if user.role.upper() not in ["CLUB_LEADER", "CLUB_ADMIN"]:
-            abort(403)
-
-        return view(*args, **kwargs)
-
-    return wrapped
+    filename = f"event_{uuid.uuid4().hex[:10]}.{ext}"
+    file_obj.save(os.path.join(upload_dir, filename))
+    return f"uploads/events/{filename}"
 
 
-def get_leader_club(user):
-    return StudentClub.query.filter_by(
-        leader_id=user.id,
-        approval_status="APPROVED"
-    ).first()
-
-
-def save_poster(file):
-    if not file or not file.filename:
-        return None
-
-    filename = secure_filename(file.filename)
-
-    extension = filename.rsplit(".", 1)[-1].lower()
-
-    if extension not in ALLOWED_EXTENSIONS:
-        raise ValueError("Invalid poster format.")
-
-    unique_filename = f"{uuid.uuid4().hex}_{filename}"
-
-    upload_folder = current_app.config["EVENT_UPLOAD_FOLDER"]
-
-    os.makedirs(upload_folder, exist_ok=True)
-
-    file.save(os.path.join(upload_folder, unique_filename))
-
-    return unique_filename
-
-
-def parse_event_form():
-    title = request.form.get("title", "").strip()
-    description = request.form.get("description", "").strip()
-    category = request.form.get("category", "").strip()
-    venue = request.form.get("venue_location", "").strip()
-
-    if not all([title, description, category, venue]):
-        raise ValueError("Complete all required fields.")
-
+def _get_student_registrations(user_id: int):
+    """Safely fetch registrations if Shrouk's EventRegistration model is implemented."""
     try:
-        event_date = date.fromisoformat(request.form.get("event_date", ""))
-        start_time = time.fromisoformat(request.form.get("start_time", ""))
-        end_time = time.fromisoformat(request.form.get("end_time", ""))
-        capacity = int(request.form.get("max_capacity", ""))
+        from models.registration_ticket import EventRegistration
+        return (
+            EventRegistration.query.filter_by(userID=user_id)
+            .filter(EventRegistration.attendanceStatus != "Cancelled")
+            .all()
+        )
+    except Exception:
+        return []
 
-    except (ValueError, TypeError):
-        raise ValueError("Enter valid event information.")
 
-    if capacity <= 0:
-        raise ValueError("Capacity must be greater than zero.")
-
-    if event_date < date.today():
-        raise ValueError("Event date cannot be in the past.")
-
-    if end_time <= start_time:
-        raise ValueError("End time must be later than start time.")
-
-    return {
-        "title": title,
-        "description": description,
-        "category": category,
-        "event_date": event_date,
-        "start_time": start_time,
-        "end_time": end_time,
-        "venue_location": venue,
-        "max_capacity": capacity
-    }
+def _get_user_event_registration(user_id: int, event_id: int):
+    """Safely check if the current student is already registered for an event."""
+    try:
+        from models.registration_ticket import EventRegistration
+        return (
+            EventRegistration.query.filter_by(userID=user_id, eventID=event_id)
+            .filter(EventRegistration.attendanceStatus != "Cancelled")
+            .first()
+        )
+    except Exception:
+        return None
 
 
 @event_bp.route("/events")
-@login_required
-def events_list():
-    query = Event.query.filter_by(status="PUBLISHED")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def events_feed():
+    """FR-05: Event Browsing, Search & Filtering."""
+    query = Event.query.filter_by(status="Published")
 
     search = request.args.get("q", "").strip()
     category = request.args.get("category", "").strip()
     club_id = request.args.get("club_id", "").strip()
-    date_filter = request.args.get("date_filter", "upcoming")
+    date_filter = request.args.get("date_filter", "upcoming").strip()
 
     if search:
         pattern = f"%{search}%"
-
         query = query.filter(
             db.or_(
                 Event.title.ilike(pattern),
-                Event.description.ilike(pattern)
+                Event.description.ilike(pattern),
+                Event.venueLocation.ilike(pattern),
             )
         )
 
@@ -161,172 +90,232 @@ def events_list():
         query = query.filter(Event.category == category)
 
     if club_id.isdigit():
-        query = query.filter(Event.club_id == int(club_id))
+        query = query.filter(Event.clubID == int(club_id))
 
     today = date.today()
-
     if date_filter == "upcoming":
-        query = query.filter(Event.event_date >= today)
-
-    elif date_filter == "past":
-        query = query.filter(Event.event_date < today)
-
+        query = query.filter(Event.eventDate >= today)
     elif date_filter == "this_week":
-        week_end = today + timedelta(days=6 - today.weekday())
+        week_end = today + timedelta(days=7)
+        query = query.filter(Event.eventDate.between(today, week_end))
+    elif date_filter == "past":
+        query = query.filter(Event.eventDate < today)
 
-        query = query.filter(
-            Event.event_date.between(today, week_end)
-        )
-
-    events = query.order_by(
-        Event.event_date.asc(),
-        Event.start_time.asc()
-    ).all()
-
-    categories = [
-        item[0]
-        for item in db.session.query(Event.category)
-        .filter(Event.status == "PUBLISHED")
-        .distinct()
+    events = query.order_by(Event.eventDate.asc(), Event.timeSlot.asc()).all()
+    clubs = (
+        StudentClub.query.filter_by(approvalStatus="Approved")
+        .order_by(StudentClub.clubName.asc())
         .all()
-    ]
-
-    clubs = StudentClub.query.filter_by(
-        approval_status="APPROVED"
-    ).all()
+    )
 
     filters = {
         "q": search,
         "category": category,
         "club_id": club_id,
-        "date_filter": date_filter
+        "date_filter": date_filter,
     }
 
     return render_template(
-        "events/events_list.html",
+        "events/events_feed.html",
         events=events,
-        categories=categories,
+        categories=EVENT_CATEGORIES,
         clubs=clubs,
-        filters=filters
+        filters=filters,
+        today=today,
     )
 
 
 @event_bp.route("/events/create", methods=["GET", "POST"])
-@club_leader_required
+@verify_role_access("ClubLeader")
 def create_event():
-    user = current_user()
-    club = get_leader_club(user)
+    """FR-04: Event Creation & Venue Conflict Validation."""
+    approved_clubs = StudentClub.query.filter_by(
+        leaderID=session["user_id"],
+        approvalStatus="Approved",
+    ).all()
 
-    if not club:
-        flash("You need an approved club to create events.", "danger")
-        return redirect(url_for("events.events_list"))
+    if not approved_clubs:
+        flash("You need an approved student club before creating an event.", "warning")
+        return redirect(url_for("clubs.club_portal"))
 
     if request.method == "POST":
+        club_id = request.form.get("club_id", type=int)
+        title = request.form.get("title", "").strip()
+        description = request.form.get("description", "").strip()
+        category = request.form.get("category", "").strip()
+        venue = request.form.get("venue_location", "").strip()
+        event_date_str = request.form.get("event_date", "").strip()
+        start_time_str = request.form.get("start_time", "").strip()
+        end_time_str = request.form.get("end_time", "").strip()
+        max_capacity_str = request.form.get("max_capacity", "").strip()
+
+        valid_club_ids = {c.clubID for c in approved_clubs}
+        if club_id not in valid_club_ids:
+            flash("Please select one of your approved clubs.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        if not all([title, description, category, venue, event_date_str, start_time_str, end_time_str, max_capacity_str]):
+            flash("All required fields must be filled.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
         try:
-            data = parse_event_form()
-
-            if Event.isVenueBooked(
-                data["venue_location"],
-                data["event_date"],
-                data["start_time"],
-                data["end_time"]
-            ):
-                raise ValueError("The venue is already booked.")
-
-            poster = save_poster(request.files.get("poster"))
-
-            event = Event(
-                **data,
-                club_id=club.id,
-                status="PUBLISHED",
-                poster_filename=poster
+            event_date = date.fromisoformat(event_date_str)
+            start_t = time.fromisoformat(start_time_str)
+            end_t = time.fromisoformat(end_time_str)
+            max_capacity = int(max_capacity_str)
+        except (ValueError, TypeError):
+            flash("Please provide valid date, time, and numeric capacity values.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
             )
 
-            db.session.add(event)
-            db.session.commit()
-
-            flash("Event created successfully.", "success")
-
-            return redirect(
-                url_for("events.event_details", event_id=event.id)
+        if event_date < date.today():
+            flash("Event date cannot be in the past.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
             )
 
-        except ValueError as error:
-            db.session.rollback()
-            flash(str(error), "danger")
+        if end_t <= start_t:
+            flash("End time must be later than start time.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
 
-        except Exception:
-            db.session.rollback()
-            current_app.logger.exception("Event creation failed")
-            flash("An error occurred while creating the event.", "danger")
+        if max_capacity <= 0:
+            flash("Maximum capacity must be greater than zero.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        time_slot = f"{start_t.strftime('%H:%M')} - {end_t.strftime('%H:%M')}"
+
+        # FR-04: Venue double-booking conflict check
+        if Event.isVenueBooked(venue, event_date, time_slot):
+            flash(
+                f"Venue Conflict: '{venue}' is already booked on {event_date} during {time_slot}.",
+                "danger",
+            )
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        try:
+            poster_path = _save_poster(request.files.get("poster"))
+        except ValueError as err:
+            flash(str(err), "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        new_event = Event(
+            clubID=club_id,
+            title=title,
+            description=description,
+            category=category,
+            eventDate=event_date,
+            timeSlot=time_slot,
+            venueLocation=venue,
+            maxCapacity=max_capacity,
+            availableSeats=max_capacity,
+            status="Published",
+            posterImagePath=poster_path,
+        )
+        new_event.save()
+
+        flash(f"Event '{new_event.title}' published successfully!", "success")
+        return redirect(url_for("events.event_details", event_id=new_event.eventID))
 
     return render_template(
         "events/create_event.html",
-        club=club,
-        today=date.today().isoformat()
+        clubs=approved_clubs,
+        categories=EVENT_CATEGORIES,
+        today=date.today().isoformat(),
     )
 
 
 @event_bp.route("/events/<int:event_id>")
-@login_required
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
 def event_details(event_id):
-    event = Event.query.filter_by(
-        id=event_id,
-        status="PUBLISHED"
-    ).first_or_404()
+    """Display full details of a single campus event (with hook for Shrouk's Registration button)."""
+    event = Event.query.get_or_404(event_id)
+    user_registration = _get_user_event_registration(session["user_id"], event.eventID)
+    registration_endpoint_ready = "registration.register_event" in current_app.view_functions
 
     return render_template(
         "events/event_details.html",
-        event=event
+        event=event,
+        user_registration=user_registration,
+        registration_endpoint_ready=registration_endpoint_ready,
     )
 
 
 @event_bp.route("/dashboard")
-@login_required
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
 def student_dashboard():
-    user = current_user()
+    """FR-17: Personalized Student Dashboard."""
+    user = User.query.get_or_404(session["user_id"])
+    today = date.today()
 
-    registrations = EventRegistration.query.filter_by(
-        student_id=user.id,
-        status="REGISTERED"
-    ).all()
-
+    all_regs = _get_student_registrations(user.userID)
     upcoming_registrations = [
-        registration
-        for registration in registrations
-        if registration.event
-        and registration.event.event_date >= date.today()
-        and registration.event.status == "PUBLISHED"
+        reg
+        for reg in all_regs
+        if getattr(reg, "event", None)
+        and reg.event.eventDate >= today
+        and reg.event.status == "Published"
     ]
+    upcoming_registrations.sort(key=lambda r: (r.event.eventDate, r.event.timeSlot))
 
-    upcoming_registrations.sort(
-        key=lambda registration: (
-            registration.event.event_date,
-            registration.event.start_time
+    # Upcoming events hosted by clubs the student is affiliated with
+    affiliated_club_ids = [club.clubID for club in user.affiliated_clubs]
+    club_upcoming_events = []
+    if affiliated_club_ids:
+        club_upcoming_events = (
+            Event.query.filter(
+                Event.clubID.in_(affiliated_club_ids),
+                Event.status == "Published",
+                Event.eventDate >= today,
+            )
+            .order_by(Event.eventDate.asc())
+            .limit(6)
+            .all()
         )
-    )
 
-    memberships = ClubMembership.query.filter_by(
-        student_id=user.id,
-        status="ACTIVE"
-    ).all()
-
-    club_ids = [membership.club_id for membership in memberships]
-
-    announcements = []
-
-    if club_ids:
-        announcements = ClubAnnouncement.query.filter(
-            ClubAnnouncement.club_id.in_(club_ids)
-        ).order_by(
-            ClubAnnouncement.created_at.desc()
-        ).limit(10).all()
+    tickets_endpoint_ready = "registration.my_tickets" in current_app.view_functions
 
     return render_template(
         "events/dashboard.html",
         user=user,
-        registrations=upcoming_registrations,
-        memberships=memberships,
-        announcements=announcements
+        upcoming_registrations=upcoming_registrations,
+        affiliated_clubs=user.affiliated_clubs,
+        club_upcoming_events=club_upcoming_events,
+        tickets_endpoint_ready=tickets_endpoint_ready,
     )
-

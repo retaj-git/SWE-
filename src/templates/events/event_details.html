@@ -1,88 +1,72 @@
 {% extends "base.html" %}
-
-{% block title %}
-{{ event.title }}
-{% endblock %}
+{% block title %}{{ event.title }} - Event Details{% endblock %}
 
 {% block content %}
-
-<a href="{{ url_for('events.events_list') }}" class="text-decoration-none">
-    Back to Events
-</a>
-
-<div class="details-card mt-3">
-
-    {% if event.poster_filename %}
-
-    <img
-        class="details-poster"
-        src="{{ url_for('static', filename='uploads/' ~ event.poster_filename) }}"
-        alt="{{ event.title }}"
-    >
-
-    {% endif %}
-
-    <div class="p-4">
-
-        <span class="category-pill">
-            {{ event.category }}
-        </span>
-
-        <h1 class="mt-3">
-            {{ event.title }}
-        </h1>
-
-        <p class="text-muted">
-            Organized by {{ event.club.club_name }}
-        </p>
-
-        <p class="event-full-description">
-            {{ event.description }}
-        </p>
-
-        <div class="row g-3 mt-3">
-
-            <div class="col-sm-6">
-                <div class="detail-item">
-                    <strong>Date</strong>
-                    <br>
-                    {{ event.event_date.strftime('%A, %d %B %Y') }}
-                </div>
-            </div>
-
-            <div class="col-sm-6">
-                <div class="detail-item">
-                    <strong>Time</strong>
-                    <br>
-                    {{ event.start_time.strftime('%H:%M') }}
-                    -
-                    {{ event.end_time.strftime('%H:%M') }}
-                </div>
-            </div>
-
-            <div class="col-sm-6">
-                <div class="detail-item">
-                    <strong>Venue</strong>
-                    <br>
-                    {{ event.venue_location }}
-                </div>
-            </div>
-
-            <div class="col-sm-6">
-                <div class="detail-item">
-                    <strong>Availability</strong>
-                    <br>
-                    {{ event.remaining_seats }}
-                    of
-                    {{ event.max_capacity }}
-                    seats remaining
-                </div>
-            </div>
-
-        </div>
-
-    </div>
-
+<div class="mb-3">
+    <a href="{{ url_for('events.events_feed') }}" class="btn btn-outline-secondary btn-sm">&larr; Back to Events</a>
 </div>
 
+<div class="card shadow-sm border-0 overflow-hidden">
+    {% if event.posterImagePath %}
+        <img src="{{ url_for('static', filename=event.posterImagePath) }}"
+             class="w-100 object-fit-cover" style="max-height: 300px;" alt="{{ event.title }}">
+    {% endif %}
+
+    <div class="card-body p-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div>
+                <span class="badge bg-primary mb-2">{{ event.category }}</span>
+                <span class="badge bg-{{ 'success' if event.status == 'Published' else 'secondary' }} mb-2">{{ event.status }}</span>
+                <h2 class="fw-bold mb-1">{{ event.title }}</h2>
+                <p class="text-muted mb-0">Hosted by <strong>{{ event.club.clubName }}</strong></p>
+            </div>
+            <div class="text-md-end">
+                <div class="fs-5 fw-bold {% if event.availableSeats > 0 %}text-success{% else %}text-danger{% endif %}">
+                    {{ event.availableSeats }} / {{ event.maxCapacity }} Seats Available
+                </div>
+            </div>
+        </div>
+
+        <hr>
+
+        <div class="row g-4">
+            <div class="col-md-8">
+                <h5 class="fw-bold">About this Event</h5>
+                <p class="text-secondary" style="white-space: pre-line;">{{ event.description }}</p>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card bg-light border-0">
+                    <div class="card-body">
+                        <h6 class="fw-bold mb-3">Event Schedule & Venue</h6>
+                        <p class="mb-2 small"><strong>Date:</strong> {{ event.eventDate }}</p>
+                        <p class="mb-2 small"><strong>Time Slot:</strong> {{ event.timeSlot }}</p>
+                        <p class="mb-3 small"><strong>Location:</strong> {{ event.venueLocation }}</p>
+
+                        <!-- Registration Action Hook (For Shrouk - FR-06 & FR-07) -->
+                        {% if session.get('role') == 'Student' %}
+                            {% if user_registration %}
+                                <div class="alert alert-success py-2 small mb-2">
+                                    You are registered! (Status: <strong>{{ user_registration.attendanceStatus }}</strong>)
+                                </div>
+                            {% elif event.availableSeats > 0 %}
+                                {% if registration_endpoint_ready %}
+                                    <form method="POST" action="{{ url_for('registration.register_event', event_id=event.eventID) }}">
+                                        <button type="submit" class="btn btn-success w-100 fw-semibold">Register Now</button>
+                                    </form>
+                                {% else %}
+                                    <button type="button" class="btn btn-success w-100 fw-semibold" disabled>
+                                        Register Now (Coming Soon)
+                                    </button>
+                                {% endif %}
+                            {% else %}
+                                <button type="button" class="btn btn-danger w-100" disabled>Event Full</button>
+                            {% endif %}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
