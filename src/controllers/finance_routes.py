@@ -1,7 +1,7 @@
 import os
 import uuid
+from datetime import date
 from decimal import Decimal, InvalidOperation
-
 from flask import (
     Blueprint,
     current_app,
@@ -12,217 +12,256 @@ from flask import (
     session,
     url_for,
 )
-from werkzeug.utils import secure_filename
-
-from controllers.auth_routes import verify_role_access
-from models.finance import ClubBudget, ExpenseRequest
+from extensions import db
 from models.user_club import StudentClub
+from models.finance import ClubBudget, ExpenseRequest
+from controllers.auth_routes import verify_role_access
 
 finance_bp = Blueprint("finance", __name__)
 
-ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "pdf"}
+ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "pdf"}
+EXPENSE_CATEGORIES = [
+    "Event Catering",
+    "Equipment & Hardware",
+    "Marketing & Printing",
+    "Venue & Decorations",
+    "Transportation",
+    "Guest Speaker Honorarium",
+    "Other",
+]
 
 
-def _leader_club():
-    return (
-        StudentClub.query.filter_by(
-            leaderID=session.get("user_id"), approvalStatus="Approved"
-        )
-        .order_by(StudentClub.clubID.asc())
-        .first()
+def _save_receipt(file_obj) -> str:
+    if not file_obj or not file_obj.filename:
+        raise ValueError("Receipt file is required for every expense request.")
+    if "." not in file_obj.filename:
+        raise ValueError("Invalid receipt file format.")
+
+    ext = file_obj.filename.rsplit(".", 1)[1].lower()
+    if ext not in ALLOWED_RECEIPT_EXTENSIONS:
+        raise ValueError("Receipt must be PNG, JPG, JPEG, WEBP, or PDF.")
+
+    upload_dir = current_app.config.get(
+        "UPLOAD_FOLDER",
+        os.path.join(current_app.root_path, "static", "uploads", "receipts"),
     )
+    os.makedirs(upload_dir, exist_ok=True)
+
+    filename = f"receipt_{uuid.uuid4().hex[:12]}.{ext}"
+    file_obj.save(os.path.join(upload_dir, filename))
+    return f"uploads/receipts/{filename}"
 
 
-def _latest_budget(club_id):
-    return (
-        ClubBudget.query.filter_by(clubID=club_id)
-        .order_by(ClubBudget.budgetID.desc())
-        .first()
-    )
-
-
-def _approved_total(expenses):
-    total = Decimal("0.00")
-    for expense in expenses:
-        if expense.auditStatus == "Approved":
-            total += Decimal(str(expense.amount))
-    return total
-
-
-@finance_bp.route("/club/budget", methods=["GET"])
+@finance_bp.route("/finance/budget")
+@finance_bp.route("/club/budget")
 @verify_role_access("ClubLeader")
 def club_budget():
-    club = _leader_club()
-    if not club:
-        flash("No approved club is linked to your account yet.", "warning")
+    """FR-13 & FR-14: Club Leader Budget Overview & Expense Submission Portal."""
+    leader_clubs = (
+        StudentClub.query.filter_by(leaderID=session["user_id"], approvalStatus="Approved")
+        .order_by(StudentClub.clubName.asc())
+        .all()
+    )
+
+    if not leader_clubs:
+        flash("You need an approved student club to access budget management.", "warning")
         return redirect(url_for("clubs.club_portal"))
 
-    budget = _latest_budget(club.clubID)
+    club_ids = [c.clubID for c in leader_clubs]
+    budgets = (
+        ClubBudget.query.filter(ClubBudget.clubID.in_(club_ids))
+        .order_by(ClubBudget.budgetID.desc())
+        .all()
+    )
+
+    budget_ids = [b.budgetID for b in budgets]
     expenses = []
-    if budget:
+    if budget_ids:
         expenses = (
-            ExpenseRequest.query.filter_by(budgetID=budget.budgetID)
-            .order_by(ExpenseRequest.expenseID.desc())
+            ExpenseRequest.query.filter(ExpenseRequest.budgetID.in_(budget_ids))
+            .order_by(ExpenseRequest.submissionDate.desc(), ExpenseRequest.expenseID.desc())
             .all()
         )
 
     return render_template(
         "finance/club_budget.html",
-        club=club,
-        budget=budget,
+        clubs=leader_clubs,
+        budgets=budgets,
         expenses=expenses,
-        approved_total=_approved_total(expenses),
+        categories=EXPENSE_CATEGORIES,
     )
 
 
-@finance_bp.route("/club/budget/expense", methods=["POST"])
+@finance_bp.route("/finance/expenses/submit", methods=["POST"])
 @verify_role_access("ClubLeader")
-def create_expense():
-    club = _leader_club()
-    if not club:
-        flash("No approved club is linked to your account yet.", "warning")
-        return redirect(url_for("clubs.club_portal"))
+def submit_expense():
+    """FR-14: Submit an expense request with mandatory receipt image upload."""
+    budget_id = request.form.get("budget_id", type=int)
+    category = request.form.get("category", "").strip()
+    amount_str = request.form.get("amount", "").strip()
 
-    budget = _latest_budget(club.clubID)
-    if not budget:
-        flash("No budget has been allocated to your club yet.", "warning")
+    budget = ClubBudget.query.get(budget_id) if budget_id else None
+    if not budget or not budget.club or budget.club.leaderID != session["user_id"]:
+        flash("Invalid or unauthorized club budget selected.", "danger")
         return redirect(url_for("finance.club_budget"))
 
-    category = (request.form.get("category") or "").strip()
-    amount_raw = (request.form.get("amount") or "").strip()
-    receipt = request.files.get("receipt")
-
-    if not category:
-        flash("Please choose a category for the expense.", "danger")
+    if not category or not amount_str:
+        flash("Please specify both expense category and amount.", "danger")
         return redirect(url_for("finance.club_budget"))
 
     try:
-        amount = Decimal(amount_raw)
-        if amount <= Decimal("0.00"):
-            raise InvalidOperation
-    except (InvalidOperation, TypeError):
-        flash("Please enter a valid amount.", "danger")
+        amount = Decimal(amount_str).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        flash("Please enter a valid numeric amount.", "danger")
         return redirect(url_for("finance.club_budget"))
 
-    if not receipt or not receipt.filename:
-        flash("Please upload the receipt (JPG, PNG or PDF).", "danger")
+    if amount <= Decimal("0.00"):
+        flash("Expense amount must be greater than zero.", "danger")
         return redirect(url_for("finance.club_budget"))
 
-    extension = (
-        receipt.filename.rsplit(".", 1)[-1].lower() if "." in receipt.filename else ""
-    )
-    if extension not in ALLOWED_EXTENSIONS:
-        flash("The receipt must be a JPG, PNG or PDF file.", "danger")
+    if not budget.canCoverExpense(amount):
+        flash(
+            f"Insufficient available budget. Available to request: {budget.available_to_request:.2f} EGP.",
+            "danger",
+        )
         return redirect(url_for("finance.club_budget"))
 
-    if not budget.checkSufficientBalance(amount):
-        flash("Insufficient funds: this expense is more than the remaining balance.", "danger")
+    try:
+        receipt_path = _save_receipt(request.files.get("receipt_file"))
+    except ValueError as err:
+        flash(str(err), "danger")
         return redirect(url_for("finance.club_budget"))
 
-    upload_folder = current_app.config["UPLOAD_FOLDER"]
-    os.makedirs(upload_folder, exist_ok=True)
-    filename = f"{uuid.uuid4().hex}_{secure_filename(receipt.filename)}"
-    receipt.save(os.path.join(upload_folder, filename))
-
-    ExpenseRequest(
+    new_expense = ExpenseRequest(
         budgetID=budget.budgetID,
         amount=amount,
         category=category,
-        receiptImagePath=f"uploads/receipts/{filename}",
+        receiptImagePath=receipt_path,
+        submissionDate=date.today(),
         auditStatus="Pending Audit",
-    ).save()
+    )
+    new_expense.save()
 
-    flash("Expense submitted and waiting for the admin audit.", "success")
+    flash("Expense request submitted with receipt! Awaiting System Admin audit.", "success")
     return redirect(url_for("finance.club_budget"))
 
 
-@finance_bp.route("/admin/expenses", methods=["GET"])
+@finance_bp.route("/finance/audit")
 @verify_role_access("SystemAdmin")
 def audit_expenses():
-    budgets = ClubBudget.query.order_by(ClubBudget.budgetID.desc()).all()
-    expenses = ExpenseRequest.query.order_by(ExpenseRequest.expenseID.desc()).all()
-    clubs = (
+    """FR-13 & FR-15: System Admin Budget Allocation & Expense Auditing Dashboard."""
+    status_filter = request.args.get("status", "Pending Audit").strip()
+
+    approved_clubs = (
         StudentClub.query.filter_by(approvalStatus="Approved")
         .order_by(StudentClub.clubName.asc())
         .all()
     )
+    budgets = ClubBudget.query.order_by(ClubBudget.budgetID.desc()).all()
+
+    expense_query = ExpenseRequest.query
+    if status_filter and status_filter != "All":
+        expense_query = expense_query.filter_by(auditStatus=status_filter)
+
+    expenses = expense_query.order_by(
+        ExpenseRequest.submissionDate.desc(),
+        ExpenseRequest.expenseID.desc(),
+    ).all()
+
+    pending_count = ExpenseRequest.query.filter_by(auditStatus="Pending Audit").count()
 
     return render_template(
         "finance/audit_expenses.html",
+        approved_clubs=approved_clubs,
         budgets=budgets,
         expenses=expenses,
-        clubs=clubs,
-        club_names={club.clubID: club.clubName for club in clubs},
+        status_filter=status_filter,
+        pending_count=pending_count,
     )
 
 
-@finance_bp.route("/admin/budget", methods=["POST"])
+@finance_bp.route("/finance/budgets/allocate", methods=["POST"])
 @verify_role_access("SystemAdmin")
 def allocate_budget():
+    """FR-13: Allocate or top-up a semester budget for an approved student club."""
     club_id = request.form.get("club_id", type=int)
-    semester = (request.form.get("academic_semester") or "").strip()
-    amount_raw = (request.form.get("allocated_amount") or "").strip()
+    semester = request.form.get("academic_semester", "").strip()
+    amount_str = request.form.get("allocated_amount", "").strip()
 
-    try:
-        amount = Decimal(amount_raw)
-        if not club_id or not semester or amount <= Decimal("0.00"):
-            raise InvalidOperation
-    except (InvalidOperation, TypeError):
-        flash("Please enter a valid club, semester and amount.", "danger")
+    club = StudentClub.query.get(club_id) if club_id else None
+    if not club or club.approvalStatus != "Approved":
+        flash("Please select a valid approved club.", "danger")
         return redirect(url_for("finance.audit_expenses"))
 
-    budget = ClubBudget.query.filter_by(
-        clubID=club_id, academicSemester=semester
+    if not semester or not amount_str:
+        flash("Academic semester and allocated amount are required.", "danger")
+        return redirect(url_for("finance.audit_expenses"))
+
+    try:
+        amount = Decimal(amount_str).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        flash("Please enter a valid budget amount.", "danger")
+        return redirect(url_for("finance.audit_expenses"))
+
+    if amount <= Decimal("0.00"):
+        flash("Allocated budget must be greater than zero.", "danger")
+        return redirect(url_for("finance.audit_expenses"))
+
+    existing_budget = ClubBudget.query.filter_by(
+        clubID=club.clubID,
+        academicSemester=semester,
     ).first()
 
-    if budget:
-        difference = amount - Decimal(str(budget.allocatedAmount))
-        new_remaining = Decimal(str(budget.remainingBalance)) + difference
-        if new_remaining < Decimal("0.00"):
-            flash("This amount is lower than what the club has already spent.", "danger")
-            return redirect(url_for("finance.audit_expenses"))
-        budget.allocatedAmount = amount
-        budget.remainingBalance = new_remaining
-        budget.save()
-        flash("The club budget was updated.", "success")
+    if existing_budget:
+        existing_budget.allocatedAmount = Decimal(str(existing_budget.allocatedAmount)) + amount
+        existing_budget.remainingBalance = Decimal(str(existing_budget.remainingBalance)) + amount
+        db.session.commit()
+        flash(
+            f"Added {amount:.2f} EGP to {club.clubName}'s {semester} budget.",
+            "success",
+        )
     else:
-        ClubBudget(
-            clubID=club_id,
+        new_budget = ClubBudget(
+            clubID=club.clubID,
             academicSemester=semester,
             allocatedAmount=amount,
             remainingBalance=amount,
-        ).save()
-        flash("The club budget was allocated.", "success")
+        )
+        new_budget.save()
+        flash(
+            f"Allocated {amount:.2f} EGP to {club.clubName} for {semester}.",
+            "success",
+        )
 
     return redirect(url_for("finance.audit_expenses"))
 
 
-@finance_bp.route("/admin/expenses/<int:expense_id>/decision", methods=["POST"])
+@finance_bp.route("/finance/expenses/<int:expense_id>/review", methods=["POST"])
 @verify_role_access("SystemAdmin")
-def expense_decision(expense_id):
-    decision = (request.form.get("decision") or "").lower()
+def review_expense(expense_id):
+    """FR-15: Approve or Reject a submitted expense request."""
     expense = ExpenseRequest.query.get_or_404(expense_id)
-    budget = ClubBudget.query.get(expense.budgetID)
+    action = request.form.get("action", "").strip().lower()
 
     if expense.auditStatus != "Pending Audit":
-        flash("This expense has already been audited.", "info")
+        flash("This expense request has already been audited.", "warning")
         return redirect(url_for("finance.audit_expenses"))
 
-    if decision == "approve":
-        if not budget:
-            flash("The budget linked to this expense no longer exists.", "danger")
-        elif not budget.checkSufficientBalance(expense.amount):
-            flash("Insufficient remaining balance to approve this expense.", "danger")
+    if action == "approve":
+        if expense.approve():
+            flash(
+                f"Expense #{expense.expenseID} ({expense.amount:.2f} EGP) approved and deducted from club balance.",
+                "success",
+            )
         else:
-            budget.deductBalance(expense.amount)
-            expense.auditStatus = "Approved"
-            expense.save()
-            flash("Expense approved and deducted from the club budget.", "success")
-    elif decision == "reject":
-        expense.auditStatus = "Rejected"
-        expense.save()
-        flash("Expense rejected.", "warning")
+            flash(
+                "Cannot approve: Expense exceeds the club's current remaining balance.",
+                "danger",
+            )
+    elif action == "reject":
+        expense.reject()
+        flash(f"Expense #{expense.expenseID} has been rejected.", "info")
     else:
-        flash("Invalid action.", "danger")
+        flash("Invalid audit action.", "danger")
 
     return redirect(url_for("finance.audit_expenses"))

@@ -1,114 +1,171 @@
 {% extends "base.html" %}
-{% block title %}Club Budget{% endblock %}
+{% block title %}Club Budget & Expenses{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h4 class="fw-bold mb-0">Club Budget - {{ club.clubName }}</h4>
-    <span class="badge bg-success">{{ club.approvalStatus }}</span>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0">Club Budget & Expense Management</h3>
+        <small class="text-muted">Monitor your semester allocation and submit expense requests with receipts</small>
+    </div>
+    <a href="{{ url_for('clubs.club_portal') }}" class="btn btn-outline-dark btn-sm">&larr; Club Portal</a>
 </div>
 
-{% if not budget %}
-<div class="alert alert-warning">No budget has been allocated to your club yet.</div>
-{% else %}
+<!-- Allocated Budgets Cards (FR-13) -->
+{% if budgets %}
 <div class="row g-4 mb-4">
-    <div class="col-md-4">
-        <div class="card shadow-sm border-0">
-            <div class="card-body text-center">
-                <div class="text-muted small">Allocated Budget</div>
-                <div class="fs-4 fw-bold">{{ "%.2f"|format(budget.allocatedAmount) }} EGP</div>
-                <div class="text-muted small">{{ budget.academicSemester }}</div>
+    {% for b in budgets %}
+    {% set spent_pct = ((b.spent_amount / b.allocatedAmount) * 100)|round(1) if b.allocatedAmount > 0 else 0 %}
+    <div class="col-md-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span>{{ b.club.clubName }}</span>
+                <span class="badge bg-primary">{{ b.academicSemester }}</span>
             </div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="card shadow-sm border-0">
-            <div class="card-body text-center">
-                <div class="text-muted small">Approved Expenses</div>
-                <div class="fs-4 fw-bold">{{ "%.2f"|format(approved_total) }} EGP</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="card shadow-sm border-0">
-            <div class="card-body text-center">
-                <div class="text-muted small">Remaining Balance</div>
-                <div class="fs-4 fw-bold text-success">{{ "%.2f"|format(budget.remainingBalance) }} EGP</div>
-            </div>
-        </div>
-    </div>
-</div>
+            <div class="card-body">
+                <div class="row text-center mb-3">
+                    <div class="col-4 border-end">
+                        <div class="small text-muted">Allocated</div>
+                        <div class="fw-bold">{{ "%.2f"|format(b.allocatedAmount) }} EGP</div>
+                    </div>
+                    <div class="col-4 border-end">
+                        <div class="small text-muted">Approved Spent</div>
+                        <div class="fw-bold text-danger">{{ "%.2f"|format(b.spent_amount) }} EGP</div>
+                    </div>
+                    <div class="col-4">
+                        <div class="small text-muted">Remaining</div>
+                        <div class="fw-bold text-success">{{ "%.2f"|format(b.remainingBalance) }} EGP</div>
+                    </div>
+                </div>
 
-<div class="card shadow-sm border-0 mb-4">
-    <div class="card-header bg-white fw-bold">Log New Expense</div>
-    <div class="card-body">
-        <form method="POST" action="{{ url_for('finance.create_expense') }}" enctype="multipart/form-data">
-            <div class="row g-3">
-                <div class="col-md-4">
-                    <label class="form-label">Category</label>
-                    <select name="category" class="form-select" required>
-                        <option value="Event Supplies">Event Supplies</option>
-                        <option value="Catering">Catering</option>
-                        <option value="Printing">Printing</option>
-                        <option value="Logistics">Logistics</option>
-                        <option value="Marketing">Marketing</option>
-                    </select>
+                <div class="progress mb-2" style="height: 10px;">
+                    <div class="progress-bar budget-progress-bar bg-{{ 'danger' if spent_pct > 85 else 'success' }}"
+                         role="progressbar"
+                         data-width="{{ spent_pct }}"
+                         aria-valuenow="{{ spent_pct }}" aria-valuemin="0" aria-valuemax="100"></div>
                 </div>
-                <div class="col-md-3">
-                    <label class="form-label">Amount (EGP)</label>
-                    <input type="number" step="0.01" min="0.01" name="amount" class="form-control" required>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Receipt (JPG/PNG/PDF)</label>
-                    <input type="file" name="receipt" class="form-control" accept=".jpg,.jpeg,.png,.pdf" required>
-                </div>
-                <div class="col-md-2 d-flex align-items-end">
-                    <button type="submit" class="btn btn-success w-100">Submit</button>
+                <div class="d-flex justify-content-between small text-muted">
+                    <span>Used: {{ spent_pct }}%</span>
+                    <span>Pending Audit: <strong>{{ "%.2f"|format(b.pending_amount) }} EGP</strong></span>
                 </div>
             </div>
-        </form>
+        </div>
     </div>
+    {% endfor %}
 </div>
-
-<div class="card shadow-sm border-0">
-    <div class="card-header bg-white fw-bold">Expense Requests</div>
-    <div class="card-body p-0">
-        <table class="table table-hover mb-0 align-middle">
-            <thead class="table-light">
-                <tr>
-                    <th>#</th>
-                    <th>Category</th>
-                    <th>Amount</th>
-                    <th>Receipt</th>
-                    <th>Date</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in expenses %}
-                <tr>
-                    <td>#{{ item.expenseID }}</td>
-                    <td>{{ item.category }}</td>
-                    <td>{{ "%.2f"|format(item.amount) }} EGP</td>
-                    <td><a href="{{ url_for('static', filename=item.receiptImagePath) }}" target="_blank">View</a></td>
-                    <td>{{ item.submissionDate }}</td>
-                    <td>
-                        {% if item.auditStatus == 'Approved' %}
-                        <span class="badge bg-success">Approved</span>
-                        {% elif item.auditStatus == 'Rejected' %}
-                        <span class="badge bg-danger">Rejected</span>
-                        {% else %}
-                        <span class="badge bg-warning text-dark">Pending Audit</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="6" class="text-center text-muted py-3">No expenses logged yet.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+{% else %}
+<div class="alert alert-warning border-0 shadow-sm mb-4">
+    No semester budget has been allocated to your club yet. Please contact the System Admin.
 </div>
 {% endif %}
+
+<div class="row g-4">
+    <!-- Left Column: Submit Expense Request Form (FR-14) -->
+    <div class="col-lg-5">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold">Submit Expense Request</div>
+            <div class="card-body">
+                {% if budgets %}
+                <form method="POST" action="{{ url_for('finance.submit_expense') }}" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Target Club Budget</label>
+                        <select name="budget_id" class="form-select" required>
+                            {% for b in budgets %}
+                                <option value="{{ b.budgetID }}">
+                                    {{ b.club.clubName }} — {{ b.academicSemester }} (Available: {{ "%.2f"|format(b.available_to_request) }} EGP)
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Expense Category</label>
+                        <select name="category" class="form-select" required>
+                            <option value="">Choose category...</option>
+                            {% for cat in categories %}
+                                <option value="{{ cat }}">{{ cat }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Amount (EGP)</label>
+                        <input type="number" name="amount" class="form-control" step="0.01" min="1"
+                               placeholder="e.g., 450.00" required>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Receipt Image / Invoice</label>
+                        <input type="file" name="receipt_file" class="form-control"
+                               accept=".png,.jpg,.jpeg,.webp,.pdf" required>
+                        <div class="form-text">Mandatory proof of expense (PNG, JPG, WEBP, or PDF — Max 5MB).</div>
+                    </div>
+
+                    <button type="submit" class="btn btn-success w-100 fw-semibold">Submit Expense Request</button>
+                </form>
+                {% else %}
+                    <p class="text-muted small mb-0">Expense submission is enabled once a budget is assigned to your club.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Submitted Expenses Log -->
+    <div class="col-lg-7">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold">Submitted Expense Requests</div>
+            <div class="card-body">
+                {% if expenses %}
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Club / Semester</th>
+                                <th>Category</th>
+                                <th>Amount</th>
+                                <th>Receipt</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for exp in expenses %}
+                            <tr>
+                                <td class="small">{{ exp.submissionDate }}</td>
+                                <td class="small">
+                                    <strong>{{ exp.budget.club.clubName }}</strong><br>
+                                    <span class="text-muted">{{ exp.budget.academicSemester }}</span>
+                                </td>
+                                <td class="small">{{ exp.category }}</td>
+                                <td class="fw-semibold small">{{ "%.2f"|format(exp.amount) }} EGP</td>
+                                <td>
+                                    <a href="{{ url_for('static', filename=exp.receiptImagePath) }}"
+                                       target="_blank" class="btn btn-outline-dark btn-sm py-0 px-2">
+                                        View
+                                    </a>
+                                </td>
+                                <td>
+                                    <span class="badge bg-{{ 'success' if exp.auditStatus == 'Approved' else ('danger' if exp.auditStatus == 'Rejected' else 'warning text-dark') }}">
+                                        {{ exp.auditStatus }}
+                                    </span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                    <p class="text-muted text-center py-4 mb-0">No expense requests submitted yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll(".budget-progress-bar").forEach((bar) => {
+    bar.style.width = (bar.dataset.width || 0) + "%";
+});
+</script>
 {% endblock %}
