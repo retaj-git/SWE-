@@ -7,3 +7,6 @@ instance/
 .DS_Store
 src/static/uploads/receipts/*
 !src/static/uploads/receipts/.gitkeep
+
+src/static/uploads/profiles/*
+!src/static/uploads/profiles/.gitkeep
