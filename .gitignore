@@ -10,3 +10,6 @@ src/static/uploads/receipts/*
 
 src/static/uploads/profiles/*
 !src/static/uploads/profiles/.gitkeep
+
+src/static/uploads/events/*
+!src/static/uploads/events/.gitkeep

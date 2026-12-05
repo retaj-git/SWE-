@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Create Event - Campus Event Hub{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white py-3">
+                <h4 class="fw-bold mb-0">Create & Publish a Campus Event</h4>
+                <small class="text-muted">Venue availability is automatically validated before publishing.</small>
+            </div>
+            <div class="card-body p-4">
+                <form method="POST" action="{{ url_for('events.create_event') }}" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Organizing Club</label>
+                        <select name="club_id" class="form-select" required>
+                            {% for club in clubs %}
+                                <option value="{{ club.clubID }}" {% if request.form.get('club_id')|int == club.clubID %}selected{% endif %}>
+                                    {{ club.clubName }} ({{ club.category }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Event Title</label>
+                        <input type="text" name="title" class="form-control" maxlength="150"
+                               placeholder="e.g., Robotics & AI Workshop"
+                               value="{{ request.form.get('title', '') }}" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Description</label>
+                        <textarea name="description" class="form-control" rows="4"
+                                  placeholder="Agenda, speakers, and participation guidelines..." required>{{ request.form.get('description', '') }}</textarea>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-semibold">Category</label>
+                            <select name="category" class="form-select" required>
+                                <option value="">Choose category...</option>
+                                {% for item in categories %}
+                                    <option value="{{ item }}" {% if request.form.get('category') == item %}selected{% endif %}>
+                                        {{ item }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-semibold">Event Date</label>
+                            <input type="date" name="event_date" class="form-control" min="{{ today }}"
+                                   value="{{ request.form.get('event_date', '') }}" required>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-semibold">Start Time</label>
+                            <input type="time" name="start_time" class="form-control"
+                                   value="{{ request.form.get('start_time', '') }}" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-semibold">End Time</label>
+                            <input type="time" name="end_time" class="form-control"
+                                   value="{{ request.form.get('end_time', '') }}" required>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-8 mb-3">
+                            <label class="form-label fw-semibold">Venue Location</label>
+                            <input type="text" name="venue_location" class="form-control" maxlength="100"
+                                   placeholder="e.g., Main Auditorium / Hall B102"
+                                   value="{{ request.form.get('venue_location', '') }}" required>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-semibold">Max Capacity</label>
+                            <input type="number" name="max_capacity" class="form-control" min="1"
+                                   placeholder="150"
+                                   value="{{ request.form.get('max_capacity', '') }}" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Event Poster (Optional)</label>
+                        <input type="file" name="poster" class="form-control" accept=".png,.jpg,.jpeg,.webp">
+                        <div class="form-text">PNG, JPG, JPEG, or WEBP (Max 5MB).</div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-success fw-semibold">Publish Event</button>
+                        <a href="{{ url_for('events.events_feed') }}" class="btn btn-outline-secondary">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

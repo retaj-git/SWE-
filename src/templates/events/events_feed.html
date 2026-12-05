@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Upcoming Campus Events{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0">Upcoming Campus Events</h3>
+        <small class="text-muted">Discover workshops, hackathons, and club activities</small>
+    </div>
+    {% if session.get('role') == 'ClubLeader' %}
+        <a href="{{ url_for('events.create_event') }}" class="btn btn-success btn-sm fw-semibold">+ Create New Event</a>
+    {% endif %}
+</div>
+
+<!-- Search & Filter Bar (FR-05) -->
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('events.events_feed') }}" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Search</label>
+                <input type="text" name="q" class="form-control form-control-sm"
+                       placeholder="Search by title, topic, or venue..." value="{{ filters.q }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Category</label>
+                <select name="category" class="form-select form-select-sm">
+                    <option value="">All Categories</option>
+                    {% for cat in categories %}
+                        <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Organizing Club</label>
+                <select name="club_id" class="form-select form-select-sm">
+                    <option value="">All Clubs</option>
+                    {% for club in clubs %}
+                        <option value="{{ club.clubID }}" {% if filters.club_id == club.clubID|string %}selected{% endif %}>
+                            {{ club.clubName }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Timeframe</label>
+                <select name="date_filter" class="form-select form-select-sm">
+                    <option value="upcoming" {% if filters.date_filter == 'upcoming' %}selected{% endif %}>Upcoming</option>
+                    <option value="this_week" {% if filters.date_filter == 'this_week' %}selected{% endif %}>This Week</option>
+                    <option value="past" {% if filters.date_filter == 'past' %}selected{% endif %}>Past Events</option>
+                    <option value="all" {% if filters.date_filter == 'all' %}selected{% endif %}>All Dates</option>
+                </select>
+            </div>
+            <div class="col-md-1 d-grid">
+                <button type="submit" class="btn btn-dark btn-sm">Filter</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Event Cards Grid -->
+{% if events %}
+<div class="row g-4">
+    {% for event in events %}
+    <div class="col-md-6 col-lg-4">
+        <div class="card h-100 shadow-sm border-0">
+            {% if event.posterImagePath %}
+                <img src="{{ url_for('static', filename=event.posterImagePath) }}"
+                     class="card-img-top object-fit-cover" style="height: 170px;" alt="{{ event.title }}">
+            {% else %}
+                <div class="bg-dark text-white d-flex align-items-center justify-content-center" style="height: 140px;">
+                    <span class="fw-semibold">{{ event.category }} Event</span>
+                </div>
+            {% endif %}
+
+            <div class="card-body d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="badge bg-primary-subtle text-primary">{{ event.category }}</span>
+                    {% if event.availableSeats > 0 %}
+                        <span class="badge bg-success-subtle text-success">{{ event.availableSeats }} / {{ event.maxCapacity }} seats left</span>
+                    {% else %}
+                        <span class="badge bg-danger">Full</span>
+                    {% endif %}
+                </div>
+
+                <h5 class="card-title fw-bold mb-1">{{ event.title }}</h5>
+                <p class="text-muted small mb-2">By <strong>{{ event.club.clubName }}</strong></p>
+                <p class="card-text small text-secondary flex-grow-1">
+                    {{ event.description[:110] }}{% if event.description|length > 110 %}...{% endif %}
+                </p>
+
+                <ul class="list-unstyled small text-muted mb-3">
+                    <li><strong>Date:</strong> {{ event.eventDate }} ({{ event.timeSlot }})</li>
+                    <li><strong>Venue:</strong> {{ event.venueLocation }}</li>
+                </ul>
+
+                <a href="{{ url_for('events.event_details', event_id=event.eventID) }}"
+                   class="btn btn-outline-dark btn-sm w-100 fw-semibold">
+                    View Details
+                </a>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="alert alert-light border text-center py-5">
+    <h5 class="fw-bold mb-1">No events found</h5>
+    <p class="text-muted mb-0">Try adjusting your search keywords or filter options.</p>
+</div>
+{% endif %}
+{% endblock %}
