@@ -1,48 +1,99 @@
-
 {% extends "base.html" %}
-
 {% block title %}QR Attendance Scanner{% endblock %}
 
 {% block content %}
-
-<div class="container mt-4">
-
-    <div class="card shadow-sm mx-auto" style="max-width: 650px;">
-
-        <div class="card-header bg-dark text-white text-center">
-            <h3>QR Attendance Scanner</h3>
-        </div>
-
-        <div class="card-body text-center">
-
-            <p class="text-muted">
-                Scan the student's digital ticket to verify attendance.
-            </p>
-
-            <div id="reader" style="width: 100%;"></div>
-
-            <div id="scan-result" class="mt-4"></div>
-
-            <button
-                id="scan-again"
-                class="btn btn-primary mt-3"
-                style="display: none;"
-            >
-                Scan Another Ticket
-            </button>
-
-        </div>
-
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h3 class="fw-bold mb-0">On-Site QR Attendance Scanner</h3>
+        <small class="text-muted">Scan attendee QR codes to verify tickets and prevent duplicate entry</small>
     </div>
-
+    <div class="d-flex gap-3">
+        <div class="bg-white border rounded px-3 py-2 text-center shadow-sm">
+            <div class="small text-muted">Registered</div>
+            <div class="fw-bold fs-5">{{ stats.registered }}</div>
+        </div>
+        <div class="bg-white border rounded px-3 py-2 text-center shadow-sm">
+            <div class="small text-muted">Checked In</div>
+            <div class="fw-bold fs-5 text-success" id="present-counter">{{ stats.present }}</div>
+        </div>
+    </div>
 </div>
 
-{% endblock %}
+<div class="row g-4">
+    <!-- Left Column: Camera & Manual Scanner -->
+    <div class="col-lg-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span>Ticket Verification Terminal</span>
+                <select id="event-filter-select" class="form-select form-select-sm w-auto">
+                    <option value="">All My Club Events</option>
+                    {% for ev in events %}
+                        <option value="{{ ev.eventID }}" {% if selected_event_id == ev.eventID %}selected{% endif %}>
+                            {{ ev.title }} ({{ ev.eventDate }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="card-body">
+                <!-- Live Feedback Alert -->
+                <div id="scan-result-box" class="alert d-none" role="alert"></div>
 
-{% block scripts %}
+                <!-- Camera Viewport -->
+                <div id="qr-reader" class="border rounded bg-light mb-3 overflow-hidden" style="min-height: 240px;"></div>
 
-<script src="https://unpkg.com/html5-qrcode"></script>
+                <div class="d-flex gap-2 mb-4">
+                    <button type="button" id="start-camera-btn" class="btn btn-success btn-sm fw-semibold">
+                        Start Camera Scanner
+                    </button>
+                    <button type="button" id="stop-camera-btn" class="btn btn-outline-danger btn-sm d-none">
+                        Stop Camera
+                    </button>
+                </div>
 
+                <hr>
+
+                <!-- Manual Payload Verification -->
+                <form id="manual-scan-form">
+                    <label class="form-label small fw-semibold">Manual Ticket Code Verification</label>
+                    <div class="input-group input-group-sm">
+                        <input type="text" id="manual-qr-input" class="form-control"
+                               placeholder="Paste ticket code e.g. ZCHUB-EVT1-USR3-..." required>
+                        <button type="submit" class="btn btn-dark">Verify Ticket</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Live Scan Log -->
+    <div class="col-lg-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold">Live Check-In Activity Log</div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Attendee</th>
+                                <th>Event</th>
+                                <th>Result</th>
+                            </tr>
+                        </thead>
+                        <tbody id="scan-log-body">
+                            <tr id="empty-log-row">
+                                <td colspan="4" class="text-center text-muted py-4">
+                                    No tickets scanned in this session yet.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="{{ url_for('static', filename='js/scanner.js') }}"></script>
-
 {% endblock %}
