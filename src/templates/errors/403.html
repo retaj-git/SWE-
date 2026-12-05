@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}403 Forbidden{% endblock %}
+{% block content %}
+<div class="alert alert-danger shadow-sm mt-4">
+    <h4 class="fw-bold">403 Forbidden</h4>
+    <p class="mb-3">You do not have permission to access this page.</p>
+    <a href="{{ url_for('auth.profile') }}" class="btn btn-dark btn-sm">Back to Profile</a>
+</div>
+{% endblock %}

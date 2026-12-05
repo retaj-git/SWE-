@@ -7,6 +7,7 @@ from controllers.auth_routes import auth_bp
 from controllers.club_routes import club_bp
 from controllers.event_routes import event_bp
 from controllers.registration_routes import registration_bp
+from controllers.attendance_routes import attendance_bp
 from controllers.finance_routes import finance_bp
 
 def create_app():
@@ -21,6 +22,7 @@ def create_app():
     app.register_blueprint(club_bp)
     app.register_blueprint(event_bp)
     app.register_blueprint(registration_bp)
+    app.register_blueprint(attendance_bp)
     app.register_blueprint(finance_bp)
 
     with app.app_context():

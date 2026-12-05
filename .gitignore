@@ -5,3 +5,5 @@ __pycache__/
 *.db
 instance/
 .DS_Store
+src/static/uploads/receipts/*
+!src/static/uploads/receipts/.gitkeep
