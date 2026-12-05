@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Admin - Club Approvals{% endblock %}
+
+{% block content %}
+<h4 class="fw-bold mb-3">Student Affairs — Club Establishment Approvals</h4>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-warning-subtle fw-bold">Pending Club Requests ({{ pending_clubs|length }})</div>
+    <div class="card-body">
+        {% if pending_clubs %}
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Club Name</th>
+                        <th>Category</th>
+                        <th>Requested By</th>
+                        <th>Description</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for club in pending_clubs %}
+                    <tr>
+                        <td class="fw-semibold">{{ club.clubName }}</td>
+                        <td>{{ club.category }}</td>
+                        <td>{{ club.leader.fullName }}<br><small class="text-muted">{{ club.leader.universityEmail }}</small></td>
+                        <td>{{ club.description }}</td>
+                        <td>
+                            <form method="POST" action="{{ url_for('clubs.club_decision', club_id=club.clubID) }}" class="d-inline">
+                                <input type="hidden" name="decision" value="Approved">
+                                <button type="submit" class="btn btn-success btn-sm">Approve</button>
+                            </form>
+                            <form method="POST" action="{{ url_for('clubs.club_decision', club_id=club.clubID) }}" class="d-inline">
+                                <input type="hidden" name="decision" value="Rejected">
+                                <button type="submit" class="btn btn-danger btn-sm">Reject</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <p class="text-muted mb-0">No pending club requests at the moment.</p>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card shadow-sm border-0">
+    <div class="card-header bg-white fw-bold">All Registered Clubs</div>
+    <div class="card-body">
+        <table class="table table-sm mb-0">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Club Name</th>
+                    <th>Category</th>
+                    <th>Leader</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for club in all_clubs %}
+                <tr>
+                    <td>#{{ club.clubID }}</td>
+                    <td>{{ club.clubName }}</td>
+                    <td>{{ club.category }}</td>
+                    <td>{{ club.leader.fullName }}</td>
+                    <td>
+                        <span class="badge bg-{{ 'success' if club.approvalStatus == 'Approved' else ('danger' if club.approvalStatus == 'Rejected' else 'warning text-dark') }}">
+                            {{ club.approvalStatus }}
+                        </span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
