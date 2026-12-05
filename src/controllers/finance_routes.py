@@ -1,6 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, session, flash
-from extensions import db
-from controllers.auth_routimport os
+import os
 import uuid
 from decimal import Decimal, InvalidOperation
 
@@ -132,10 +130,9 @@ def create_expense():
         category=category,
         receiptImagePath=f"uploads/receipts/{filename}",
         auditStatus="Pending Audit",
-    ).save()es import verify_role_access
+    ).save()
 
-finance_bp = Blueprint("finance", __name__)
-flash("Expense submitted and waiting for the admin audit.", "success")
+    flash("Expense submitted and waiting for the admin audit.", "success")
     return redirect(url_for("finance.club_budget"))
 
 
@@ -229,6 +226,3 @@ def expense_decision(expense_id):
         flash("Invalid action.", "danger")
 
     return redirect(url_for("finance.audit_expenses"))
-# TODO (Salsabel - FR-13, FR-14, FR-15):
-# - GET/POST /admin/finance (SystemAdmin) -> finance/audit_expenses.html
-# - GET/POST /club/budget (ClubLeader) -> finance/club_budget.html
