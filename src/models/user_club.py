@@ -2,6 +2,12 @@ from datetime import date
 import bcrypt
 from extensions import db
 
+club_memberships = db.Table(
+    "club_memberships",
+    db.Column("userID", db.Integer, db.ForeignKey("users.userID", ondelete="CASCADE"), primary_key=True),
+    db.Column("clubID", db.Integer, db.ForeignKey("clubs.clubID", ondelete="CASCADE"), primary_key=True),
+)
+
 
 class User(db.Model):
     __tablename__ = "users"
@@ -12,9 +18,20 @@ class User(db.Model):
     hashedPassword = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(30), nullable=False, default="Student")  # Student, ClubLeader, SystemAdmin
     contactPhone = db.Column(db.String(20), nullable=True)
+    bio = db.Column(db.Text, nullable=True)
+    profilePicture = db.Column(db.String(255), nullable=True)
     isFirstLogin = db.Column(db.Boolean, default=True)
 
+    # Clubs led/requested by the user
     clubs = db.relationship("StudentClub", backref="leader", lazy=True)
+
+    # Club membership affiliations (Many-to-Many)
+    affiliated_clubs = db.relationship(
+        "StudentClub",
+        secondary=club_memberships,
+        backref=db.backref("members", lazy="dynamic"),
+        lazy=True,
+    )
 
     def set_password(self, plain_password: str) -> None:
         salt = bcrypt.gensalt()
@@ -28,9 +45,27 @@ class User(db.Model):
             self.hashedPassword.encode("utf-8")
         )
 
-    def updateProfile(self, full_name: str, contact_phone: str) -> None:
+    def updateProfile(
+        self,
+        full_name: str,
+        contact_phone: str,
+        bio: str = None,
+        profile_picture: str = None,
+        club_ids: list = None,
+    ) -> None:
         self.fullName = full_name.strip()
         self.contactPhone = contact_phone.strip() if contact_phone else None
+        self.bio = bio.strip() if bio else None
+        if profile_picture is not None:
+            self.profilePicture = profile_picture
+        if club_ids is not None:
+            if club_ids:
+                self.affiliated_clubs = StudentClub.query.filter(
+                    StudentClub.clubID.in_(club_ids),
+                    StudentClub.approvalStatus == "Approved",
+                ).all()
+            else:
+                self.affiliated_clubs = []
         db.session.commit()
 
     @classmethod

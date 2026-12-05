@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
     hashedPassword VARCHAR(255) NOT NULL,
     role VARCHAR(30) NOT NULL DEFAULT 'Student',
     contactPhone VARCHAR(20) NULL,
+    bio TEXT NULL,
+    profilePicture VARCHAR(255) NULL,
     isFirstLogin BOOLEAN NOT NULL DEFAULT TRUE
 );
 
@@ -28,6 +30,14 @@ CREATE TABLE IF NOT EXISTS clubs (
     creationDate DATE NOT NULL,
     approvalStatus VARCHAR(20) NOT NULL DEFAULT 'Pending',
     CONSTRAINT fk_clubs_leader FOREIGN KEY (leaderID) REFERENCES users(userID) ON DELETE CASCADE
+);
+-- 2b. club_memberships Table (Student Club Affiliations - Many-to-Many)
+CREATE TABLE IF NOT EXISTS club_memberships (
+    userID INT NOT NULL,
+    clubID INT NOT NULL,
+    PRIMARY KEY (userID, clubID),
+    CONSTRAINT fk_memberships_user FOREIGN KEY (userID) REFERENCES users(userID) ON DELETE CASCADE,
+    CONSTRAINT fk_memberships_club FOREIGN KEY (clubID) REFERENCES clubs(clubID) ON DELETE CASCADE
 );
 
 -- 3. events Table (Maps to Event Model)
