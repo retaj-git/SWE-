@@ -1,0 +1,48 @@
+
+{% extends "base.html" %}
+
+{% block title %}QR Attendance Scanner{% endblock %}
+
+{% block content %}
+
+<div class="container mt-4">
+
+    <div class="card shadow-sm mx-auto" style="max-width: 650px;">
+
+        <div class="card-header bg-dark text-white text-center">
+            <h3>QR Attendance Scanner</h3>
+        </div>
+
+        <div class="card-body text-center">
+
+            <p class="text-muted">
+                Scan the student's digital ticket to verify attendance.
+            </p>
+
+            <div id="reader" style="width: 100%;"></div>
+
+            <div id="scan-result" class="mt-4"></div>
+
+            <button
+                id="scan-again"
+                class="btn btn-primary mt-3"
+                style="display: none;"
+            >
+                Scan Another Ticket
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<script src="{{ url_for('static', filename='js/scanner.js') }}"></script>
+
+{% endblock %}
