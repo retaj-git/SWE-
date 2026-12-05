@@ -1,4 +1,3 @@
-from extensions import db
 from datetime import date
 from decimal import Decimal
 
@@ -56,7 +55,3 @@ class ExpenseRequest(db.Model):
         db.session.add(self)
         db.session.commit()
         return self
-# TODO (Salsabel):
-# class ClubBudget(db.Model) -> __tablename__ = "budgets" (FK: clubs.clubID)
-# class ExpenseRequest(db.Model) -> __tablename__ = "expenses" (FK: budgets.budgetID)
-# Methods: checkSufficientBalance(), deductBalance()
