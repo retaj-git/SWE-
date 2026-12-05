@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Student Club Portal{% endblock %}
+
+{% block content %}
+{% if mode == 'apply' %}
+<div class="row justify-content-center">
+    <div class="col-md-7">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold">Request to Establish a New Student Club</div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('clubs.apply_club') }}">
+                    <div class="mb-3">
+                        <label class="form-label">Proposed Club Name</label>
+                        <input type="text" name="club_name" class="form-control" placeholder="e.g., Robotics & AI Club" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Category</label>
+                        <select name="category" class="form-select" required>
+                            <option value="Tech">Tech</option>
+                            <option value="Academic">Academic</option>
+                            <option value="Cultural">Cultural</option>
+                            <option value="Sports">Sports</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Mission & Description</label>
+                        <textarea name="description" rows="4" class="form-control" placeholder="Describe the club's mission, objectives, and planned activities..." required></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-success">Submit Club Application</button>
+                    <a href="{{ url_for('auth.profile') }}" class="btn btn-outline-secondary">Cancel</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="fw-bold mb-0">Club Leader Management Portal</h4>
+    <a href="{{ url_for('clubs.apply_club') }}" class="btn btn-dark btn-sm">+ Request Another Club</a>
+</div>
+
+<div class="row g-4">
+    {% for club in clubs %}
+    <div class="col-md-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="fw-bold">{{ club.clubName }}</span>
+                <span class="badge bg-{{ 'success' if club.approvalStatus == 'Approved' else 'warning text-dark' }}">
+                    {{ club.approvalStatus }}
+                </span>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('clubs.club_portal') }}">
+                    <input type="hidden" name="club_id" value="{{ club.clubID }}">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Category</label>
+                        <input type="text" name="category" class="form-control form-control-sm" value="{{ club.category }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Description</label>
+                        <textarea name="description" rows="3" class="form-control form-control-sm">{{ club.description }}</textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Update Club Info</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
