@@ -1,13 +1,6 @@
-
--- Campus Event & Student Club Hub - Relational Database Schema
-
-CREATE DATABASE IF NOT EXISTS campus_event_hub
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
+CREATE DATABASE IF NOT EXISTS campus_event_hub CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE campus_event_hub;
 
--- 1. users Table (Maps to User Model)
 CREATE TABLE IF NOT EXISTS users (
     userID INT AUTO_INCREMENT PRIMARY KEY,
     fullName VARCHAR(100) NOT NULL,
@@ -20,7 +13,6 @@ CREATE TABLE IF NOT EXISTS users (
     isFirstLogin BOOLEAN NOT NULL DEFAULT TRUE
 );
 
--- 2. clubs Table (Maps to StudentClub Model)
 CREATE TABLE IF NOT EXISTS clubs (
     clubID INT AUTO_INCREMENT PRIMARY KEY,
     leaderID INT NOT NULL,
@@ -31,31 +23,45 @@ CREATE TABLE IF NOT EXISTS clubs (
     approvalStatus VARCHAR(20) NOT NULL DEFAULT 'Pending',
     CONSTRAINT fk_clubs_leader FOREIGN KEY (leaderID) REFERENCES users(userID) ON DELETE CASCADE
 );
--- 2b. club_memberships Table (Student Club Affiliations - Many-to-Many)
+
 CREATE TABLE IF NOT EXISTS club_memberships (
+    membershipID INT AUTO_INCREMENT PRIMARY KEY,
     userID INT NOT NULL,
     clubID INT NOT NULL,
-    PRIMARY KEY (userID, clubID),
+    status VARCHAR(20) NOT NULL DEFAULT 'Pending',
+    appliedAt DATETIME NOT NULL,
+    reviewedAt DATETIME NULL,
+    UNIQUE KEY uq_user_club (userID, clubID),
     CONSTRAINT fk_memberships_user FOREIGN KEY (userID) REFERENCES users(userID) ON DELETE CASCADE,
     CONSTRAINT fk_memberships_club FOREIGN KEY (clubID) REFERENCES clubs(clubID) ON DELETE CASCADE
 );
 
--- 3. events Table (Maps to Event Model)
+CREATE TABLE IF NOT EXISTS club_announcements (
+    announcementID INT AUTO_INCREMENT PRIMARY KEY,
+    clubID INT NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    content TEXT NOT NULL,
+    createdAt DATETIME NOT NULL,
+    CONSTRAINT fk_announcements_club FOREIGN KEY (clubID) REFERENCES clubs(clubID) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS events (
     eventID INT AUTO_INCREMENT PRIMARY KEY,
     clubID INT NOT NULL,
     title VARCHAR(150) NOT NULL,
     description TEXT NOT NULL,
+    category VARCHAR(50) NOT NULL DEFAULT 'General',
     eventDate DATE NOT NULL,
     timeSlot VARCHAR(50) NOT NULL,
     venueLocation VARCHAR(100) NOT NULL,
     maxCapacity INT NOT NULL,
     availableSeats INT NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'Published',
+    posterImagePath VARCHAR(255) NULL,
+    cancellationReason TEXT NULL,
     CONSTRAINT fk_events_club FOREIGN KEY (clubID) REFERENCES clubs(clubID) ON DELETE CASCADE
 );
 
--- 4. registrations Table (Maps to EventRegistration Model)
 CREATE TABLE IF NOT EXISTS registrations (
     registrationID INT AUTO_INCREMENT PRIMARY KEY,
     userID INT NOT NULL,
@@ -67,7 +73,6 @@ CREATE TABLE IF NOT EXISTS registrations (
     CONSTRAINT fk_registrations_event FOREIGN KEY (eventID) REFERENCES events(eventID) ON DELETE CASCADE
 );
 
--- 5. tickets Table (Maps to DigitalTicket Model)
 CREATE TABLE IF NOT EXISTS tickets (
     ticketID INT AUTO_INCREMENT PRIMARY KEY,
     registrationID INT NOT NULL UNIQUE,
@@ -77,7 +82,6 @@ CREATE TABLE IF NOT EXISTS tickets (
     CONSTRAINT fk_tickets_registration FOREIGN KEY (registrationID) REFERENCES registrations(registrationID) ON DELETE CASCADE
 );
 
--- 6. budgets Table (Maps to ClubBudget Model)
 CREATE TABLE IF NOT EXISTS budgets (
     budgetID INT AUTO_INCREMENT PRIMARY KEY,
     clubID INT NOT NULL,
@@ -87,7 +91,6 @@ CREATE TABLE IF NOT EXISTS budgets (
     CONSTRAINT fk_budgets_club FOREIGN KEY (clubID) REFERENCES clubs(clubID) ON DELETE CASCADE
 );
 
--- 7. expenses Table (Maps to ExpenseRequest Model)
 CREATE TABLE IF NOT EXISTS expenses (
     expenseID INT AUTO_INCREMENT PRIMARY KEY,
     budgetID INT NOT NULL,
@@ -97,4 +100,33 @@ CREATE TABLE IF NOT EXISTS expenses (
     submissionDate DATE NOT NULL,
     auditStatus VARCHAR(20) NOT NULL DEFAULT 'Pending Audit',
     CONSTRAINT fk_expenses_budget FOREIGN KEY (budgetID) REFERENCES budgets(budgetID) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS event_feedback (
+    feedbackID INT AUTO_INCREMENT PRIMARY KEY,
+    eventID INT NOT NULL,
+    userID INT NOT NULL,
+    rating INT NOT NULL,
+    comment TEXT NULL,
+    submittedAt DATETIME NOT NULL,
+    UNIQUE KEY uq_event_user_feedback (eventID, userID),
+    CONSTRAINT fk_feedback_event FOREIGN KEY (eventID) REFERENCES events(eventID) ON DELETE CASCADE,
+    CONSTRAINT fk_feedback_user FOREIGN KEY (userID) REFERENCES users(userID) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    notificationID INT AUTO_INCREMENT PRIMARY KEY,
+    userID INT NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    message TEXT NOT NULL,
+    isRead BOOLEAN NOT NULL DEFAULT FALSE,
+    createdAt DATETIME NOT NULL,
+    CONSTRAINT fk_notifications_user FOREIGN KEY (userID) REFERENCES users(userID) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS faqs (
+    faqID INT AUTO_INCREMENT PRIMARY KEY,
+    category VARCHAR(50) NOT NULL,
+    question VARCHAR(255) NOT NULL,
+    answer TEXT NOT NULL
 );

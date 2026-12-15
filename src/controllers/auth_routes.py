@@ -161,6 +161,7 @@ def profile():
             filename = f"user_{user.userID}_{uuid.uuid4().hex[:8]}.{ext}"
             save_path = os.path.join(upload_dir, filename)
             picture_file.save(save_path)
+            print("IMAGE SAVED AT:", os.path.abspath(save_path))
 
             # Remove old uploaded picture if it exists
             if user.profilePicture:
