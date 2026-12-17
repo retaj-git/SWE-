@@ -6,7 +6,8 @@ from flask import (
     Blueprint, render_template, request, redirect,
     url_for, session, flash, abort, current_app
 )
-from models.user_club import User, StudentClub
+from models.user_club import User
+from models.membership import ClubMembership
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -52,9 +53,9 @@ def index():
         role = session.get("role")
         if role == "SystemAdmin":
             return redirect(url_for("clubs.admin_clubs"))
-        elif role == "ClubLeader":
+        if role == "ClubLeader":
             return redirect(url_for("clubs.club_portal"))
-        return redirect(url_for("auth.profile"))
+        return redirect(url_for("events.student_dashboard"))
     return redirect(url_for("auth.login"))
 
 
@@ -108,9 +109,9 @@ def login():
 
             if user.role == "SystemAdmin":
                 return redirect(url_for("clubs.admin_clubs"))
-            elif user.role == "ClubLeader":
+            if user.role == "ClubLeader":
                 return redirect(url_for("clubs.club_portal"))
-            return redirect(url_for("auth.profile"))
+            return redirect(url_for("events.student_dashboard"))
 
         flash("Invalid university email or password.", "danger")
 
@@ -127,13 +128,14 @@ def logout():
 @auth_bp.route("/profile", methods=["GET", "POST"])
 @verify_role_access("Student", "ClubLeader", "SystemAdmin")
 def profile():
-    user = User.query.get_or_404(session["user_id"])
+    user = User.findByID(session["user_id"])
+    if not user:
+        abort(404)
 
     if request.method == "POST":
         full_name = request.form.get("full_name", "").strip()
         contact_phone = request.form.get("contact_phone", "").strip()
         bio = request.form.get("bio", "").strip()
-        selected_club_ids = request.form.getlist("affiliated_clubs", type=int)
 
         if not full_name:
             flash("Full name cannot be empty.", "danger")
@@ -161,9 +163,7 @@ def profile():
             filename = f"user_{user.userID}_{uuid.uuid4().hex[:8]}.{ext}"
             save_path = os.path.join(upload_dir, filename)
             picture_file.save(save_path)
-            print("IMAGE SAVED AT:", os.path.abspath(save_path))
 
-            # Remove old uploaded picture if it exists
             if user.profilePicture:
                 old_full_path = os.path.join(current_app.root_path, "static", user.profilePicture)
                 if os.path.exists(old_full_path):
@@ -179,18 +179,19 @@ def profile():
             contact_phone=contact_phone,
             bio=bio,
             profile_picture=new_picture_path,
-            club_ids=selected_club_ids,
         )
         session["full_name"] = user.fullName
         flash("Profile updated successfully!", "success")
         return redirect(url_for("auth.profile"))
 
-    approved_clubs = StudentClub.query.filter_by(approvalStatus="Approved").order_by(StudentClub.clubName.asc()).all()
-    affiliated_ids = {club.clubID for club in user.affiliated_clubs}
+    approved_memberships = ClubMembership.get_for_user(user.userID, status="Approved")
+    pending_memberships = ClubMembership.get_for_user(user.userID, status="Pending")
+    rejected_memberships = ClubMembership.get_for_user(user.userID, status="Rejected")
 
     return render_template(
         "auth/profile.html",
         user=user,
-        approved_clubs=approved_clubs,
-        affiliated_ids=affiliated_ids,
+        approved_memberships=approved_memberships,
+        pending_memberships=pending_memberships,
+        rejected_memberships=rejected_memberships,
     )

@@ -1,4 +1,5 @@
 import os
+import sys
 from flask import Flask
 from config import Config
 from extensions import db, mail
@@ -37,7 +38,8 @@ def create_app(test_config=None):
 
     return app
 
-app = create_app()
+if "pytest" not in sys.modules:
+    app = create_app()
 
 if __name__ == "__main__":
     host = os.getenv("FLASK_HOST", "0.0.0.0")

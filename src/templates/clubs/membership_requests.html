@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Manage Club Memberships & Announcements{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h4 class="fw-bold mb-0">Club Memberships & Member-Only Announcements</h4>
+    <a href="{{ url_for('clubs.club_portal') }}" class="btn btn-outline-dark btn-sm">&larr; Back to Club Portal</a>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-warning-subtle fw-bold">Pending Membership Requests ({{ pending_requests|length }})</div>
+    <div class="card-body">
+        {% if pending_requests %}
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Applicant</th>
+                        <th>Club</th>
+                        <th>Profile & Bio</th>
+                        <th>Applied</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for req in pending_requests %}
+                    <tr>
+                        <td>
+                            <div class="fw-semibold">{{ req.user.fullName }}</div>
+                            <small class="text-muted">{{ req.user.universityEmail }}</small>
+                            {% if req.user.contactPhone %}
+                                <div class="small text-muted">{{ req.user.contactPhone }}</div>
+                            {% endif %}
+                        </td>
+                        <td>{{ req.club.clubName }}</td>
+                        <td class="small">{{ req.user.bio or 'No bio provided.' }}</td>
+                        <td class="small text-muted">{{ req.appliedAt.strftime('%Y-%m-%d') }}</td>
+                        <td class="text-nowrap">
+                            <form method="POST" action="{{ url_for('clubs.membership_decision', membership_id=req.membershipID) }}" class="d-inline">
+                                <input type="hidden" name="decision" value="Approved">
+                                <button type="submit" class="btn btn-success btn-sm">Accept</button>
+                            </form>
+                            <form method="POST" action="{{ url_for('clubs.membership_decision', membership_id=req.membershipID) }}" class="d-inline">
+                                <input type="hidden" name="decision" value="Rejected">
+                                <button type="submit" class="btn btn-danger btn-sm">Reject</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <p class="text-muted mb-0">No pending membership applications right now.</p>
+        {% endif %}
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-bold">Approved Members ({{ approved_members|length }})</div>
+            <div class="card-body">
+                {% if approved_members %}
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr><th>Student</th><th>Club</th><th>Joined</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for m in approved_members %}
+                            <tr>
+                                <td>{{ m.user.fullName }}<br><small class="text-muted">{{ m.user.universityEmail }}</small></td>
+                                <td>{{ m.club.clubName }}</td>
+                                <td class="small text-muted">{{ m.reviewedAt.strftime('%Y-%m-%d') if m.reviewedAt else m.appliedAt.strftime('%Y-%m-%d') }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                    <p class="text-muted mb-0">No approved members yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card shadow-sm border-0 mb-4">
+            <div class="card-header bg-white fw-bold">Post Member-Only Announcement</div>
+            <div class="card-body">
+                {% if my_clubs %}
+                <form method="POST" action="{{ url_for('clubs.create_announcement') }}">
+                    <div class="mb-2">
+                        <label for="ann_club" class="form-label small fw-semibold">Club</label>
+                        <select id="ann_club" name="club_id" class="form-select form-select-sm" required>
+                            {% for club in my_clubs %}
+                                <option value="{{ club.clubID }}">{{ club.clubName }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label for="ann_title" class="form-label small fw-semibold">Title</label>
+                        <input id="ann_title" type="text" name="title" maxlength="150" class="form-control form-control-sm" placeholder="e.g., Weekly Lab Meetup" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="ann_content" class="form-label small fw-semibold">Message</label>
+                        <textarea id="ann_content" name="content" rows="3" class="form-control form-control-sm" placeholder="Visible only to approved club members..." required></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Publish Announcement</button>
+                </form>
+                {% else %}
+                    <p class="text-muted small mb-0">Wait for Student Affairs to approve your club before posting announcements.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold">Published Announcements ({{ announcements|length }})</div>
+            <div class="card-body">
+                {% if announcements %}
+                <ul class="list-group list-group-flush">
+                    {% for item in announcements %}
+                    <li class="list-group-item px-0">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="fw-semibold">{{ item.title }}</div>
+                                <small class="text-muted">{{ item.club.clubName }} · {{ item.createdAt.strftime('%Y-%m-%d %H:%M') }}</small>
+                                <p class="small mb-0 mt-1" style="white-space: pre-line;">{{ item.content }}</p>
+                            </div>
+                            <form method="POST" action="{{ url_for('clubs.delete_announcement', announcement_id=item.announcementID) }}">
+                                <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+                            </form>
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                    <p class="text-muted small mb-0">No announcements published yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

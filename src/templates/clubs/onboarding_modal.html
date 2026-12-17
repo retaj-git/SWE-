@@ -1,0 +1,49 @@
+<div class="modal fade" id="clubLeaderOnboardingModal" tabindex="-1"
+     data-bs-backdrop="static" data-bs-keyboard="false"
+     aria-labelledby="onboardingModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title fw-bold" id="onboardingModalTitle">Getting Started — Club Leader Guide</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="progress mb-3" style="height: 6px;">
+                    <div id="onboardingProgressBar" class="progress-bar bg-success" role="progressbar" style="width: 33%;"></div>
+                </div>
+
+                <div class="onboarding-step" data-step="1">
+                    <h6 class="fw-bold text-primary">Step 1 of 3 — Manage Members & Announcements</h6>
+                    <p class="small text-muted mb-0">
+                        Use <strong>Manage Memberships & Announcements</strong> to review incoming student applications,
+                        accept or reject members, and publish exclusive updates visible only to approved club members.
+                    </p>
+                </div>
+
+                <div class="onboarding-step d-none" data-step="2">
+                    <h6 class="fw-bold text-primary">Step 2 of 3 — Publish Events & Track Attendance</h6>
+                    <p class="small text-muted mb-0">
+                        Open <strong>Create Event</strong> to schedule campus activities with automatic venue conflict checks,
+                        then use the <strong>QR Scanner</strong> (or manual check-in) at the entrance to verify attendance.
+                    </p>
+                </div>
+
+                <div class="onboarding-step d-none" data-step="3">
+                    <h6 class="fw-bold text-primary">Step 3 of 3 — Track Club Budgets & Expenses</h6>
+                    <p class="small text-muted mb-0">
+                        Visit <strong>Club Budget</strong> to submit expense requests with receipts, monitor remaining semester funds,
+                        and review real-time category breakdowns once audited by Student Affairs.
+                    </p>
+                </div>
+            </div>
+            <div class="modal-footer d-flex justify-content-between">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="onboardingPrevBtn" disabled>Back</button>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-link btn-sm text-muted text-decoration-none" id="onboardingSkipBtn" data-bs-dismiss="modal">Skip</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="onboardingNextBtn">Next</button>
+                    <button type="button" class="btn btn-success btn-sm d-none" id="onboardingFinishBtn">Got It, Get Started!</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
