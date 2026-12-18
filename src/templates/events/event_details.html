@@ -6,7 +6,7 @@
     <a href="{{ url_for('events.events_feed') }}" class="btn btn-outline-secondary btn-sm">&larr; Back to Events</a>
 </div>
 
-<div class="card shadow-sm border-0 overflow-hidden">
+<div class="card shadow-sm border-0 overflow-hidden mb-4">
     {% if event.posterImagePath %}
         <img src="{{ url_for('static', filename=event.posterImagePath) }}"
              class="w-100 object-fit-cover" style="max-height: 300px;" alt="{{ event.title }}">
@@ -24,6 +24,11 @@
                 <div class="fs-5 fw-bold {% if event.availableSeats > 0 %}text-success{% else %}text-danger{% endif %}">
                     {{ event.availableSeats }} / {{ event.maxCapacity }} Seats Available
                 </div>
+                {% if avg_rating is not none %}
+                    <div class="small text-warning fw-semibold mt-1">
+                        Average Rating: {{ "%.1f"|format(avg_rating) }} / 5.0 ({{ feedback_list|length }} review{{ 's' if feedback_list|length != 1 else '' }})
+                    </div>
+                {% endif %}
             </div>
         </div>
 
@@ -52,9 +57,16 @@
                                         (Position #{{ user_registration.waitlistPosition }})
                                     {% endif %}
                                 </div>
-                                <a href="{{ url_for('registration.my_tickets') }}" class="btn btn-outline-success btn-sm w-100">
+                                <a href="{{ url_for('registration.my_tickets') }}" class="btn btn-outline-success btn-sm w-100 mb-2">
                                     View My Digital Ticket
                                 </a>
+
+                                {% if user_registration.attendanceStatus == 'Present' %}
+                                    <button type="button" class="btn btn-dark btn-sm w-100 fw-semibold"
+                                            data-bs-toggle="modal" data-bs-target="#feedbackModal-{{ event.eventID }}">
+                                        {{ 'Update My Feedback' if user_feedback else 'Rate This Event' }}
+                                    </button>
+                                {% endif %}
                             {% elif registration_endpoint_ready %}
                                 {% if event.availableSeats > 0 %}
                                     <form method="POST" action="{{ url_for('registration.register_event', event_id=event.eventID) }}">
@@ -77,4 +89,38 @@
         </div>
     </div>
 </div>
+
+<!-- FR-20: Attendee Ratings & Feedback Section -->
+<div class="card shadow-sm border-0">
+    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+        <span>Attendee Reviews & Feedback</span>
+        {% if avg_rating is not none %}
+            <span class="badge bg-warning text-dark">{{ "%.1f"|format(avg_rating) }} / 5.0</span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% if feedback_list %}
+            <div class="list-group list-group-flush">
+                {% for fb in feedback_list %}
+                <div class="list-group-item px-0">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <strong class="small">{{ fb.user.fullName if fb.user else 'Verified Attendee' }}</strong>
+                        <span class="badge bg-warning text-dark">{{ fb.rating }} / 5 Stars</span>
+                    </div>
+                    {% if fb.comment %}
+                        <p class="small text-secondary mb-1">{{ fb.comment }}</p>
+                    {% endif %}
+                    <small class="text-muted">{{ fb.submittedAt.strftime('%Y-%m-%d %H:%M') }}</small>
+                </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-muted small mb-0">No feedback submitted yet. Verified attendees can rate this event after check-in.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if session.get('role') == 'Student' and user_registration and user_registration.attendanceStatus == 'Present' %}
+    {% include "events/feedback_modal.html" %}
+{% endif %}
 {% endblock %}
