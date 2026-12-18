@@ -1,0 +1,52 @@
+[33mcommit 7358f7883e269f31b15773dc2f3bd5c2fd827af2[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mfeature/clubs-membership-onboarding[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m
+Author: Nada <s-nada.kulaib@zewailcity.edu.eg>
+Date:   Tue Dec 15 16:33:26 2026 +0000
+
+    Setup Phase 5 skeleton: Dockerfile, GitHub Actions CI, pytest fixtures, and schema
+
+ .dockerignore                                |  12 [32m+++[m
+ .env.example                                 |  14 [32m+++[m[31m-[m
+ .github/workflows/ci.yml                     |  29 [32m+++++++[m
+ .gitignore                                   |   7 [32m+[m[31m-[m
+ Dockerfile                                   |  11 [32m+++[m
+ deployment/README.md                         |  16 [32m++++[m
+ .../Phase4_Traceability_Report.pdf           | Bin
+ pytest.ini                                   |   3 [32m+[m
+ requirements.txt                             |   4 [32m+[m[31m-[m
+ src/app.py                                   |  22 [32m++++[m[31m--[m
+ src/config.py                                |  13 [32m++[m[31m-[m
+ src/controllers/auth_routes.py               |   1 [32m+[m
+ src/controllers/support_routes.py            |  19 [32m+++++[m
+ src/database/schema.sql                      |  66 [32m++++++++++++[m[31m----[m
+ src/extensions.py                            |   4 [32m+[m[31m-[m
+ src/models/faq.py                            |   0
+ src/models/feedback.py                       |   0
+ src/models/membership.py                     |   0
+ src/models/notification.py                   |   0
+ src/services/__init__.py                     |   0
+ src/services/email_service.py                |   0
+ src/services/qr_service.py                   |   0
+ src/static/js/faq.js                         |   0
+ src/static/js/finance_charts.js              |   0
+ src/static/js/onboarding.js                  |   0
+ src/templates/clubs/club_details.html        |   0
+ src/templates/clubs/clubs_list.html          |   0
+ src/templates/clubs/membership_requests.html |   0
+ src/templates/clubs/onboarding_modal.html    |   0
+ src/templates/errors/404.html                |   9 [32m+++[m
+ src/templates/errors/500.html                |   9 [32m+++[m
+ src/templates/events/feedback_modal.html     |   0
+ src/templates/support/faq.html               |   0
+ tests/__init__.py                            |   0
+ tests/conftest.py                            |  39 [32m+++++++++[m
+ tests/nfr/.gitkeep                           |   0
+ tests/test_attendance_scanner.py             |   0
+ tests/test_auth_profile.py                   |  18 [32m+++++[m
+ tests/test_clubs_membership.py               |   0
+ tests/test_concurrency_nfr04.py              |   0
+ tests/test_dashboard_faq_onboarding.py       |   0
+ tests/test_events_feedback.py                |   0
+ tests/test_finance_analytics.py              |   0
+ tests/test_mvc_conformance_nfr05.py          |   0
+ tests/test_registration_waitlist.py          |   0
+ 45 files changed, 263 insertions(+), 33 deletions(-)

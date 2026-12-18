@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Student Clubs Directory{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h4 class="fw-bold mb-0">Approved Student Clubs</h4>
+        <small class="text-muted">Discover campus organizations and apply for general membership</small>
+    </div>
+    {% if session.get('role') in ('Student', 'ClubLeader') %}
+        <a href="{{ url_for('clubs.apply_club') }}" class="btn btn-dark btn-sm">+ Request New Club</a>
+    {% endif %}
+</div>
+
+<form method="GET" action="{{ url_for('clubs.clubs_list') }}" class="card shadow-sm border-0 mb-4">
+    <div class="card-body row g-2 align-items-center">
+        <div class="col-md-6">
+            <input type="text" name="q" class="form-control" placeholder="Search clubs by name or mission..." value="{{ search_query }}">
+        </div>
+        <div class="col-md-4">
+            <select name="category" class="form-select">
+                {% for cat in categories %}
+                    <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-grid">
+            <button type="submit" class="btn btn-primary">Filter</button>
+        </div>
+    </div>
+</form>
+
+<div class="row g-4">
+    {% for club in clubs %}
+    {% set m_status = membership_map.get(club.clubID) %}
+    <div class="col-md-6 col-lg-4">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-start mb-2 gap-2">
+                    <span class="badge bg-info text-dark">{{ club.category }}</span>
+                    {% if club.leaderID == session.get('user_id') %}
+                        <span class="badge bg-dark">Your Club</span>
+                    {% elif m_status == 'Approved' %}
+                        <span class="badge bg-success">Member</span>
+                    {% elif m_status == 'Pending' %}
+                        <span class="badge bg-warning text-dark">Pending</span>
+                    {% elif m_status == 'Rejected' %}
+                        <span class="badge bg-danger">Rejected</span>
+                    {% endif %}
+                </div>
+                <h5 class="card-title fw-bold">{{ club.clubName }}</h5>
+                <p class="card-text text-muted small flex-grow-1">{{ club.description[:140] }}{% if club.description|length > 140 %}...{% endif %}</p>
+                <div class="text-muted small mb-3">
+                    Leader: <strong>{{ club.leader.fullName }}</strong> · Members: <strong>{{ club.approved_member_count }}</strong>
+                </div>
+                <a href="{{ url_for('clubs.club_details', club_id=club.clubID) }}" class="btn btn-outline-primary btn-sm mt-auto">View Club Details</a>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="col-12">
+        <div class="alert alert-secondary text-center mb-0">No approved clubs match your search criteria.</div>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}

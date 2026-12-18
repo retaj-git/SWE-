@@ -10,12 +10,12 @@
             <div class="card-body">
                 <form method="POST" action="{{ url_for('clubs.apply_club') }}">
                     <div class="mb-3">
-                        <label class="form-label">Proposed Club Name</label>
-                        <input type="text" name="club_name" class="form-control" placeholder="e.g., Robotics & AI Club" required>
+                        <label for="club_name" class="form-label">Proposed Club Name</label>
+                        <input id="club_name" type="text" name="club_name" class="form-control" placeholder="e.g., Robotics & AI Club" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Category</label>
-                        <select name="category" class="form-select" required>
+                        <label for="category" class="form-label">Category</label>
+                        <select id="category" name="category" class="form-select" required>
                             <option value="Tech">Tech</option>
                             <option value="Academic">Academic</option>
                             <option value="Cultural">Cultural</option>
@@ -23,8 +23,12 @@
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Mission & Description</label>
-                        <textarea name="description" rows="4" class="form-control" placeholder="Describe the club's mission, objectives, and planned activities..." required></textarea>
+                        <label for="faculty_advisor" class="form-label">Faculty Advisor Details <span class="text-muted small">(Optional)</span></label>
+                        <input id="faculty_advisor" type="text" name="faculty_advisor" class="form-control" placeholder="e.g., Dr. Ahmed Hassan — advisor@zewailcity.edu.eg">
+                    </div>
+                    <div class="mb-3">
+                        <label for="description" class="form-label">Mission & Description</label>
+                        <textarea id="description" name="description" rows="4" class="form-control" placeholder="Describe the club's mission, objectives, and planned activities..." required></textarea>
                     </div>
                     <button type="submit" class="btn btn-success">Submit Club Application</button>
                     <a href="{{ url_for('auth.profile') }}" class="btn btn-outline-secondary">Cancel</a>
@@ -34,38 +38,60 @@
     </div>
 </div>
 {% else %}
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h4 class="fw-bold mb-0">Club Leader Management Portal</h4>
-    <a href="{{ url_for('clubs.apply_club') }}" class="btn btn-dark btn-sm">+ Request Another Club</a>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('clubs.membership_requests') }}" class="btn btn-outline-primary btn-sm">Manage Memberships & Announcements</a>
+        <a href="{{ url_for('clubs.clubs_list') }}" class="btn btn-outline-secondary btn-sm">Browse All Clubs</a>
+        <a href="{{ url_for('clubs.apply_club') }}" class="btn btn-dark btn-sm">+ Request Another Club</a>
+    </div>
 </div>
 
 <div class="row g-4">
     {% for club in clubs %}
     <div class="col-md-6">
-        <div class="card shadow-sm border-0">
+        <div class="card shadow-sm border-0 h-100">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
                 <span class="fw-bold">{{ club.clubName }}</span>
-                <span class="badge bg-{{ 'success' if club.approvalStatus == 'Approved' else 'warning text-dark' }}">
+                <span class="badge bg-{{ 'success' if club.approvalStatus == 'Approved' else ('danger' if club.approvalStatus == 'Rejected' else 'warning text-dark') }}">
                     {{ club.approvalStatus }}
                 </span>
             </div>
             <div class="card-body">
+                <p class="small text-muted mb-2">Approved Members: <strong>{{ club.approved_member_count }}</strong></p>
                 <form method="POST" action="{{ url_for('clubs.club_portal') }}">
                     <input type="hidden" name="club_id" value="{{ club.clubID }}">
                     <div class="mb-2">
                         <label class="form-label small fw-semibold">Category</label>
-                        <input type="text" name="category" class="form-control form-control-sm" value="{{ club.category }}">
+                        <input type="text" name="category" class="form-control form-control-sm" value="{{ club.category }}" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">Description</label>
-                        <textarea name="description" rows="3" class="form-control form-control-sm">{{ club.description }}</textarea>
+                        <textarea name="description" rows="3" class="form-control form-control-sm" required>{{ club.description }}</textarea>
                     </div>
-                    <button type="submit" class="btn btn-primary btn-sm">Update Club Info</button>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button type="submit" class="btn btn-primary btn-sm">Update Club Info</button>
+                        <a href="{{ url_for('clubs.club_details', club_id=club.clubID) }}" class="btn btn-outline-dark btn-sm">View Public Page</a>
+                    </div>
                 </form>
             </div>
         </div>
     </div>
+    {% else %}
+    <div class="col-12">
+        <div class="alert alert-info mb-0">You are not managing any clubs yet. Submit a club request to get started.</div>
+    </div>
     {% endfor %}
 </div>
+
+{% if show_onboarding %}
+    {% include "clubs/onboarding_modal.html" %}
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if mode != 'apply' and show_onboarding %}
+    <script src="{{ url_for('static', filename='js/onboarding.js') }}"></script>
 {% endif %}
 {% endblock %}
