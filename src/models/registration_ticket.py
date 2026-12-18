@@ -1,6 +1,6 @@
-import uuid
 from datetime import datetime
 from extensions import db
+from services.qr_service import generate_qr_payload
 
 
 class EventRegistration(db.Model):
@@ -12,8 +12,11 @@ class EventRegistration(db.Model):
     registrationDate = db.Column(db.DateTime, nullable=False, default=datetime.now)
     attendanceStatus = db.Column(db.String(20), nullable=False, default="Registered")  # Registered, Waitlisted, Present, Cancelled
     waitlistPosition = db.Column(db.Integer, nullable=False, default=0)
+    checkedInBy = db.Column(db.Integer, db.ForeignKey("users.userID", ondelete="SET NULL"), nullable=True)
+    checkedInAt = db.Column(db.DateTime, nullable=True)
 
-    user = db.relationship("User", backref=db.backref("registrations", lazy=True))
+    user = db.relationship("User", foreign_keys=[userID], backref=db.backref("registrations", lazy=True))
+    checked_in_staff = db.relationship("User", foreign_keys=[checkedInBy])
     event = db.relationship("Event", backref=db.backref("registrations", lazy=True))
     ticket = db.relationship(
         "DigitalTicket",
@@ -21,6 +24,15 @@ class EventRegistration(db.Model):
         uselist=False,
         cascade="all, delete-orphan",
     )
+
+    def markManualPresent(self, staff_user_id: int) -> None:
+        """FR-10: Manually mark registered student present with staff audit trail."""
+        self.attendanceStatus = "Present"
+        self.checkedInBy = staff_user_id
+        self.checkedInAt = datetime.now()
+        if self.ticket:
+            self.ticket.isUsed = True
+        db.session.commit()
 
     def save(self) -> None:
         db.session.add(self)
@@ -46,9 +58,8 @@ class DigitalTicket(db.Model):
 
     @staticmethod
     def generatePayload(event_id: int, user_id: int) -> str:
-        """Generate a unique, tamper-resistant QR payload string (FR-07)."""
-        token = uuid.uuid4().hex[:16].upper()
-        return f"ZCHUB-EVT{event_id}-USR{user_id}-{token}"
+        """Generate a unique, tamper-resistant QR payload string via qr_service (FR-07 / FR-09)."""
+        return generate_qr_payload(event_id, user_id)
 
     @classmethod
     def validateQRPayload(cls, payload: str):
@@ -57,11 +68,14 @@ class DigitalTicket(db.Model):
             return None
         return cls.query.filter_by(qrCodePayload=payload.strip()).first()
 
-    def markTicketUsed(self) -> None:
+    def markTicketUsed(self, staff_user_id: int = None) -> None:
         """Mark the ticket as used and update attendee status to Present (FR-09)."""
         self.isUsed = True
         if self.registration:
             self.registration.attendanceStatus = "Present"
+            self.registration.checkedInAt = datetime.now()
+            if staff_user_id is not None:
+                self.registration.checkedInBy = staff_user_id
         db.session.commit()
 
     def save(self) -> None:

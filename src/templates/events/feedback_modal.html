@@ -1,0 +1,40 @@
+<!-- FR-20: Post-Event Feedback & Rating Modal -->
+<div class="modal fade" id="feedbackModal-{{ event.eventID }}" tabindex="-1" aria-labelledby="feedbackModalLabel-{{ event.eventID }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title fw-bold" id="feedbackModalLabel-{{ event.eventID }}">
+                    {{ 'Update Your Feedback' if user_feedback else 'Rate This Event' }}
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="{{ url_for('events.submit_feedback', event_id=event.eventID) }}">
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">
+                        Sharing feedback for <strong>{{ event.title }}</strong> (verified attendee).
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small">Rating (1 to 5 Stars)</label>
+                        <select name="rating" class="form-select" required>
+                            <option value="">Select Stars...</option>
+                            {% for s in [5, 4, 3, 2, 1] %}
+                                <option value="{{ s }}" {% if user_feedback and user_feedback.rating == s %}selected{% endif %}>
+                                    {{ s }} Star{{ 's' if s > 1 else '' }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small">Comment (Optional)</label>
+                        <textarea name="comment" class="form-control" rows="3"
+                                  placeholder="What did you enjoy or what can be improved?">{{ user_feedback.comment or '' if user_feedback else '' }}</textarea>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success btn-sm fw-semibold">Submit Feedback</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
