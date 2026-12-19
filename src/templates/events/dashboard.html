@@ -5,14 +5,29 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
     <div>
         <h3 class="fw-bold mb-0">Welcome, {{ user.fullName }}</h3>
-        <small class="text-muted">Your upcoming registered events, digital tickets, and club memberships</small>
+        <small class="text-muted">Your upcoming events, notifications, digital tickets, and club updates</small>
     </div>
-    <a href="{{ url_for('events.events_feed') }}" class="btn btn-dark btn-sm">Browse All Events</a>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{{ url_for('clubs.clubs_list') }}" class="btn btn-outline-primary btn-sm">Browse Clubs</a>
+        <a href="{{ url_for('events.events_feed') }}" class="btn btn-dark btn-sm">Browse All Events</a>
+    </div>
 </div>
 
+{% if attended_events_to_rate %}
+<div class="alert alert-warning border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <strong>Share Your Feedback!</strong> You attended {{ attended_events_to_rate|length }} concluded event{{ 's' if attended_events_to_rate|length != 1 else '' }} awaiting your rating:
+        {% for ev in attended_events_to_rate %}
+            <a href="{{ url_for('events.event_details', event_id=ev.eventID) }}#feedback-section"
+               class="btn btn-sm btn-dark ms-1 mt-1">Rate {{ ev.title }}</a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
 <div class="row g-4">
-    <!-- Main Column: Upcoming Registered Events -->
-    <div class="col-lg-8">
+    <!-- Main Column: Upcoming Events & Notifications -->
+    <div class="col-lg-8 d-flex flex-column gap-4">
         <div class="card shadow-sm border-0">
             <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
                 <span>My Upcoming Registered Events</span>
@@ -25,7 +40,7 @@
                         <thead>
                             <tr>
                                 <th>Event Name</th>
-                                <th>Date & Time</th>
+                                <th>Date &amp; Time</th>
                                 <th>Venue</th>
                                 <th>Status</th>
                                 <th>Action</th>
@@ -66,33 +81,98 @@
                 {% endif %}
             </div>
         </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>
+                    Notifications
+                    {% if unread_count > 0 %}
+                        <span class="badge bg-danger ms-1">{{ unread_count }} Unread</span>
+                    {% endif %}
+                </span>
+                {% if unread_count > 0 %}
+                <form method="POST" action="{{ url_for('events.mark_all_notifications_read') }}">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">Mark All Read</button>
+                </form>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                {% if notifications %}
+                    <ul class="list-group list-group-flush">
+                        {% for n in notifications %}
+                        <li class="list-group-item px-0 {% if not n.isRead %}bg-light rounded px-2 mb-1{% endif %}">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span class="badge bg-{{ 'danger' if n.notifType == 'Cancellation' else ('success' if n.notifType == 'Ticket' else ('warning text-dark' if n.notifType == 'Waitlist' else 'info text-dark')) }}">
+                                            {{ n.notifType }}
+                                        </span>
+                                        <span class="fw-semibold">{{ n.title }}</span>
+                                    </div>
+                                    <p class="small text-muted mb-1 mt-1">{{ n.message }}</p>
+                                    <small class="text-muted">{{ n.createdAt.strftime('%Y-%m-%d %H:%M') }}</small>
+                                </div>
+                                {% if not n.isRead %}
+                                <form method="POST" action="{{ url_for('events.mark_notification_read', notification_id=n.notificationID) }}">
+                                    <button type="submit" class="btn btn-outline-primary btn-sm text-nowrap">Mark Read</button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted small mb-0">No notifications yet. Ticket confirmations, waitlist updates, and event alerts will appear here.</p>
+                {% endif %}
+            </div>
+        </div>
     </div>
 
-    <!-- Side Panel: Club Memberships & Club Activity -->
+    <!-- Side Panel: Club Memberships, Announcements & Club Activity -->
     <div class="col-lg-4 d-flex flex-column gap-4">
         <div class="card shadow-sm border-0">
             <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
                 <span>My Club Memberships</span>
-                <a href="{{ url_for('auth.profile') }}" class="small text-decoration-none">Edit</a>
+                <a href="{{ url_for('clubs.clubs_list') }}" class="small text-decoration-none">Browse</a>
             </div>
             <div class="card-body">
                 {% if affiliated_clubs %}
                     <ul class="list-group list-group-flush">
                         {% for club in affiliated_clubs %}
                         <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
-                            <span class="fw-semibold">{{ club.clubName }}</span>
+                            <a href="{{ url_for('clubs.club_details', club_id=club.clubID) }}" class="fw-semibold text-decoration-none text-dark">{{ club.clubName }}</a>
                             <span class="badge bg-info text-dark">{{ club.category }}</span>
                         </li>
                         {% endfor %}
                     </ul>
                 {% else %}
-                    <p class="text-muted small mb-0">No club memberships selected yet. Add them from your profile.</p>
+                    <p class="text-muted small mb-0">No approved club memberships yet. Browse the Clubs directory to apply.</p>
                 {% endif %}
             </div>
         </div>
 
         <div class="card shadow-sm border-0">
-            <div class="card-header bg-white fw-bold">News & Upcoming From My Clubs</div>
+            <div class="card-header bg-white fw-bold">Exclusive Club Announcements</div>
+            <div class="card-body">
+                {% if club_announcements %}
+                    <ul class="list-group list-group-flush">
+                        {% for ann in club_announcements %}
+                        <li class="list-group-item px-0">
+                            <a href="{{ url_for('clubs.club_details', club_id=ann.clubID) }}" class="fw-semibold text-decoration-none d-block">
+                                {{ ann.title }}
+                            </a>
+                            <small class="text-muted">{{ ann.club.clubName }} &middot; {{ ann.createdAt.strftime('%Y-%m-%d') }}</small>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted small mb-0">No member-only announcements from your joined clubs right now.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold">News &amp; Upcoming From My Clubs</div>
             <div class="card-body">
                 {% if club_upcoming_events %}
                     <ul class="list-group list-group-flush">
@@ -101,7 +181,7 @@
                             <a href="{{ url_for('events.event_details', event_id=ev.eventID) }}" class="fw-semibold text-decoration-none d-block">
                                 {{ ev.title }}
                             </a>
-                            <small class="text-muted">{{ ev.club.clubName }} · {{ ev.eventDate }}</small>
+                            <small class="text-muted">{{ ev.club.clubName }} &middot; {{ ev.eventDate }}</small>
                         </li>
                         {% endfor %}
                     </ul>

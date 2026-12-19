@@ -23,8 +23,9 @@
                     <button type="submit" class="btn btn-success w-100 fw-semibold">Login</button>
                 </form>
 
-                <div class="text-center mt-3">
+                <div class="text-center mt-3 d-flex flex-column gap-1">
                     <small class="text-muted">New student? <a href="{{ url_for('auth.register') }}">Create an account</a></small>
+                    <small><a href="{{ url_for('support.faq_page') }}" class="text-decoration-none">View Help & FAQ</a></small>
                 </div>
             </div>
         </div>

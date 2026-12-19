@@ -1,112 +1,88 @@
 from datetime import date, timedelta
 from extensions import db
+from models.user_club import User
 from models.event import Event
 from models.registration_ticket import EventRegistration, DigitalTicket
-from models.user_club import User
-from services.qr_service import is_valid_payload_format
+from services.qr_service import parse_qr_payload
 
 
-def _login(client, email, password="123456"):
+def login(client, email, password="123456"):
     return client.post(
         "/login",
         data={"university_email": email, "password": password},
-        follow_redirects=True,
+        follow_redirects=False,
     )
 
 
-def _create_event(app, club_id, title="AI Workshop", max_capacity=2):
+def test_registration_capacity_qr_ticket_and_fifo_waitlist_fr06_fr07_fr08(app, client, seed_users):
     with app.app_context():
         ev = Event(
-            clubID=club_id,
-            title=title,
-            description="Hands-on campus event.",
-            category="Workshop",
-            eventDate=date.today() + timedelta(days=5),
-            timeSlot="14:00 - 16:00",
-            venueLocation="Hall A",
-            maxCapacity=max_capacity,
-            availableSeats=max_capacity,
+            clubID=seed_users["club_id"],
+            title="Cloud Architecture Lab",
+            description="Deep dive into containers",
+            category="Tech",
+            eventDate=date.today() + timedelta(days=4),
+            timeSlot="13:00 - 15:00",
+            venueLocation="Hall C",
+            maxCapacity=1,
+            availableSeats=1,
             status="Published",
         )
-        db.session.add(ev)
+        s2 = User(fullName="Student Two", universityEmail="s2@zewailcity.edu.eg", role="Student")
+        s2.set_password("123456")
+        s3 = User(fullName="Student Three", universityEmail="s3@zewailcity.edu.eg", role="Student")
+        s3.set_password("123456")
+        db.session.add_all([ev, s2, s3])
         db.session.commit()
-        return ev.eventID
+        event_id, s2_id, s3_id = ev.eventID, s2.userID, s3.userID
 
+    # Student 1 claims the single seat and gets a valid QR ticket
+    login(client, "student@zewailcity.edu.eg")
+    res1 = client.post(f"/events/{event_id}/register", follow_redirects=True)
+    assert res1.status_code == 200
+    assert b"Registration confirmed" in res1.data
 
-def _create_student(app, name, email):
-    with app.app_context():
-        u = User(fullName=name, universityEmail=email, role="Student")
-        u.set_password("123456")
-        db.session.add(u)
-        db.session.commit()
-        return u.userID
-
-
-def test_registration_issues_qr_ticket_and_decrements_seat(client, app, seed_users):
-    """FR-06 & FR-07: Registering decrements available seats and issues a unique QR ticket."""
-    event_id = _create_event(app, seed_users["club_id"], max_capacity=2)
-    _login(client, "student@zewailcity.edu.eg")
-
-    res = client.post(f"/events/{event_id}/register", follow_redirects=True)
-    assert res.status_code == 200
-    assert b"Registration confirmed" in res.data
+    # Duplicate registration by Student 1 is blocked
+    dup_reg = client.post(f"/events/{event_id}/register", follow_redirects=True)
+    assert b"already registered" in dup_reg.data.lower()
 
     with app.app_context():
-        ev = Event.query.get(event_id)
-        assert ev.availableSeats == 1
+        ev = Event.findByID(event_id)
+        assert ev.availableSeats == 0
+        reg1 = EventRegistration.query.filter_by(userID=seed_users["student_id"], eventID=event_id).first()
+        assert reg1.ticket is not None
+        parsed = parse_qr_payload(reg1.ticket.qrCodePayload)
+        assert parsed is not None
+        assert parsed["event_id"] == event_id
+        assert parsed["user_id"] == seed_users["student_id"]
+        reg1_id = reg1.registrationID
 
-        reg = EventRegistration.query.filter_by(
-            userID=seed_users["student_id"],
-            eventID=event_id,
-        ).first()
-        assert reg is not None
-        assert reg.attendanceStatus == "Registered"
-        assert reg.waitlistPosition == 0
-        assert reg.ticket is not None
-        assert is_valid_payload_format(reg.ticket.qrCodePayload)
-
-
-def test_waitlist_and_auto_promotion_on_cancel(client, app, seed_users):
-    """FR-06: Full event places second student on waitlist and promotes them on cancellation."""
-    event_id = _create_event(app, seed_users["club_id"], title="Limited Lab", max_capacity=1)
-    student2_id = _create_student(app, "Second Student", "student2@zewailcity.edu.eg")
-
-    # Student 1 gets confirmed seat
-    _login(client, "student@zewailcity.edu.eg")
+    # Student 2 & Student 3 join FIFO waitlist (#1 and #2)
+    client.get("/logout")
+    login(client, "s2@zewailcity.edu.eg")
     client.post(f"/events/{event_id}/register", follow_redirects=True)
     client.get("/logout")
 
-    # Student 2 goes to waitlist position #1
-    _login(client, "student2@zewailcity.edu.eg")
-    res = client.post(f"/events/{event_id}/register", follow_redirects=True)
-    assert b"waitlist" in res.data.lower()
+    login(client, "s3@zewailcity.edu.eg")
+    client.post(f"/events/{event_id}/register", follow_redirects=True)
+    client.get("/logout")
 
     with app.app_context():
-        reg1 = EventRegistration.query.filter_by(
-            userID=seed_users["student_id"], eventID=event_id
-        ).first()
-        reg2 = EventRegistration.query.filter_by(
-            userID=student2_id, eventID=event_id
-        ).first()
-        assert reg1.attendanceStatus == "Registered"
-        assert reg2.attendanceStatus == "Waitlisted"
-        assert reg2.waitlistPosition == 1
-        assert reg2.ticket is None
-        reg1_id = reg1.registrationID
+        r2 = EventRegistration.query.filter_by(userID=s2_id, eventID=event_id).first()
+        r3 = EventRegistration.query.filter_by(userID=s3_id, eventID=event_id).first()
+        assert r2.attendanceStatus == "Waitlisted" and r2.waitlistPosition == 1
+        assert r3.attendanceStatus == "Waitlisted" and r3.waitlistPosition == 2
 
-    # Student 1 cancels -> Student 2 is auto-promoted with a QR ticket
-    client.get("/logout")
-    _login(client, "student@zewailcity.edu.eg")
+    # Student 1 cancels -> Student 2 auto-promoted with QR ticket, Student 3 shifts to #1
+    login(client, "student@zewailcity.edu.eg")
     client.post(f"/registrations/{reg1_id}/cancel", follow_redirects=True)
 
     with app.app_context():
-        reg1 = EventRegistration.query.get(reg1_id)
-        reg2 = EventRegistration.query.filter_by(
-            userID=student2_id, eventID=event_id
-        ).first()
-        ev = Event.query.get(event_id)
-        assert reg1.attendanceStatus == "Cancelled"
-        assert reg2.attendanceStatus == "Registered"
-        assert reg2.waitlistPosition == 0
-        assert reg2.ticket is not None
-        assert ev.availableSeats == 0
+        r2 = EventRegistration.query.filter_by(userID=s2_id, eventID=event_id).first()
+        r3 = EventRegistration.query.filter_by(userID=s3_id, eventID=event_id).first()
+        assert r2.attendanceStatus == "Registered"
+        assert r2.waitlistPosition == 0
+        assert r2.ticket is not None
+        assert DigitalTicket.validateQRPayload(r2.ticket.qrCodePayload) is not None
+        assert r3.attendanceStatus == "Waitlisted"
+        assert r3.waitlistPosition == 1

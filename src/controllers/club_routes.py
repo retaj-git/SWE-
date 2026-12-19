@@ -1,7 +1,9 @@
 from flask import Blueprint, render_template, request, redirect, url_for, session, flash, abort, jsonify
 from models.user_club import User, StudentClub
 from models.membership import ClubMembership, ClubAnnouncement
+from models.notification import Notification
 from controllers.auth_routes import verify_role_access
+from services.email_service import send_membership_decision_email
 
 club_bp = Blueprint("clubs", __name__)
 
@@ -204,7 +206,15 @@ def membership_decision(membership_id):
         return redirect(url_for("clubs.membership_requests"))
 
     membership.review(decision)
-    # TODO (Retaj integration): dispatch notification on membership decision
+    Notification.create_notification(
+        user_id=membership.userID,
+        title=f"Membership {decision}: {membership.club.clubName}",
+        message=f"Your membership request to '{membership.club.clubName}' has been {decision.lower()}.",
+        notif_type="Membership",
+    )
+    if membership.user:
+        send_membership_decision_email(membership.user, membership.club, decision)
+
     if decision == "Approved":
         flash(f"{membership.user.fullName} has been accepted into '{membership.club.clubName}'.", "success")
     else:
