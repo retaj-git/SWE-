@@ -4,7 +4,7 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
     <div>
-        <h3 class="fw-bold mb-0">My Digital Tickets & Registrations</h3>
+        <h3 class="fw-bold mb-0">My Digital Tickets &amp; Registrations</h3>
         <small class="text-muted">Present your QR code at the event entrance for instant check-in</small>
     </div>
     <a href="{{ url_for('events.events_feed') }}" class="btn btn-dark btn-sm">Browse More Events</a>
@@ -41,11 +41,19 @@
                              class="qr-container bg-white p-2 rounded shadow-sm mb-2"
                              data-payload="{{ reg.ticket.qrCodePayload }}"></div>
                         <code class="small text-dark user-select-all">{{ reg.ticket.qrCodePayload }}</code>
-                        <button type="button"
-                                class="btn btn-link btn-sm text-decoration-none p-0 mt-1 copy-payload-btn"
-                                data-payload="{{ reg.ticket.qrCodePayload }}">
-                            Copy Ticket Code
-                        </button>
+                        <div class="d-flex gap-3 mt-1">
+                            <button type="button"
+                                    class="btn btn-link btn-sm text-decoration-none p-0 copy-payload-btn"
+                                    data-payload="{{ reg.ticket.qrCodePayload }}">
+                                Copy Code
+                            </button>
+                            <button type="button"
+                                    class="btn btn-link btn-sm text-decoration-none p-0 download-qr-btn"
+                                    data-target="qrcode-{{ reg.ticket.ticketID }}"
+                                    data-filename="ticket-{{ reg.ticket.ticketID }}.png">
+                                Download QR
+                            </button>
+                        </div>
                     </div>
                 {% else %}
                     <div class="alert alert-warning small my-auto">
@@ -53,11 +61,14 @@
                     </div>
                 {% endif %}
 
-                <div class="mt-auto d-flex gap-2 justify-content-center">
+                <div class="mt-auto d-flex flex-wrap gap-2 justify-content-center">
                     <a href="{{ url_for('events.event_details', event_id=reg.event.eventID) }}"
                        class="btn btn-outline-dark btn-sm">Event Details</a>
 
-                    {% if reg.attendanceStatus != 'Present' %}
+                    {% if reg.attendanceStatus == 'Present' %}
+                    <a href="{{ url_for('events.event_details', event_id=reg.event.eventID) }}#feedback-section"
+                       class="btn btn-warning btn-sm fw-semibold">Rate Event</a>
+                    {% elif reg.attendanceStatus != 'Present' %}
                     <form method="POST"
                           action="{{ url_for('registration.cancel_registration', registration_id=reg.registrationID) }}"
                           onsubmit="return confirm('Are you sure you want to cancel this registration?');">
@@ -105,6 +116,21 @@ document.addEventListener("DOMContentLoaded", () => {
                 btn.textContent = "Copied!";
                 setTimeout(() => { btn.textContent = original; }, 1500);
             });
+        });
+    });
+
+    document.querySelectorAll(".download-qr-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const container = document.getElementById(btn.getAttribute("data-target"));
+            if (!container) return;
+            const canvas = container.querySelector("canvas");
+            const img = container.querySelector("img");
+            const dataUrl = canvas ? canvas.toDataURL("image/png") : (img ? img.src : null);
+            if (!dataUrl) return;
+            const link = document.createElement("a");
+            link.href = dataUrl;
+            link.download = btn.getAttribute("data-filename") || "ticket.png";
+            link.click();
         });
     });
 });

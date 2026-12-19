@@ -1,0 +1,3671 @@
+=== TREE (src + requirements) ===
+requirements.txt
+src
+src/.gitkeep
+src/app.py
+src/config.py
+src/controllers
+src/controllers/__init__.py
+src/controllers/attendance_routes.py
+src/controllers/auth_routes.py
+src/controllers/club_routes.py
+src/controllers/event_routes.py
+src/controllers/finance_routes.py
+src/controllers/registration_routes.py
+src/controllers/support_routes.py
+src/database
+src/database/schema.sql
+src/extensions.py
+src/instance
+src/instance/private_receipts
+src/models
+src/models/__init__.py
+src/models/event.py
+src/models/faq.py
+src/models/feedback.py
+src/models/finance.py
+src/models/membership.py
+src/models/notification.py
+src/models/registration_ticket.py
+src/models/user_club.py
+src/seed.py
+src/services
+src/services/__init__.py
+src/services/email_service.py
+src/services/qr_service.py
+src/static
+src/static/css
+src/static/css/style.css
+src/static/js
+src/static/js/.gitkeep
+src/static/js/faq.js
+src/static/js/finance_charts.js
+src/static/js/onboarding.js
+src/static/js/scanner.js
+src/static/uploads
+src/templates
+src/templates/auth
+src/templates/auth/login.html
+src/templates/auth/profile.html
+src/templates/auth/register.html
+src/templates/base.html
+src/templates/clubs
+src/templates/clubs/admin_clubs.html
+src/templates/clubs/club_details.html
+src/templates/clubs/club_portal.html
+src/templates/clubs/clubs_list.html
+src/templates/clubs/membership_requests.html
+src/templates/clubs/onboarding_modal.html
+src/templates/errors
+src/templates/errors/403.html
+src/templates/errors/404.html
+src/templates/errors/500.html
+src/templates/events
+src/templates/events/create_event.html
+src/templates/events/dashboard.html
+src/templates/events/event_details.html
+src/templates/events/events_feed.html
+src/templates/events/feedback_modal.html
+src/templates/finance
+src/templates/finance/audit_expenses.html
+src/templates/finance/club_budget.html
+src/templates/support
+src/templates/support/faq.html
+src/templates/tickets
+src/templates/tickets/my_tickets.html
+src/templates/tickets/scanner.html
+
+==================== FILE: requirements.txt ====================
+Flask>=3.0.0
+Flask-SQLAlchemy>=3.1.1
+PyMySQL>=1.1.0
+cryptography>=43.0.0
+bcrypt>=4.2.0
+qrcode[pil]>=7.4.2
+python-dotenv>=1.0.1
+Flask-Mail>=0.10.0
+pytest>=8.0.0
+gunicorn>=22.0.0
+
+==================== FILE: src/app.py ====================
+import os
+import sys
+from flask import Flask
+from config import Config
+from extensions import db, mail
+
+from controllers.auth_routes import auth_bp
+from controllers.club_routes import club_bp
+from controllers.event_routes import event_bp
+from controllers.registration_routes import registration_bp
+from controllers.attendance_routes import attendance_bp
+from controllers.finance_routes import finance_bp
+from controllers.support_routes import support_bp
+
+def create_app(test_config=None):
+    app = Flask(__name__)
+    app.config.from_object(Config)
+    if test_config:
+        app.config.update(test_config)
+
+    for folder_key in ("UPLOAD_FOLDER", "PRIVATE_RECEIPT_FOLDER", "PROFILE_UPLOAD_FOLDER", "EVENT_UPLOAD_FOLDER"):
+        os.makedirs(app.config[folder_key], exist_ok=True)
+
+    db.init_app(app)
+    mail.init_app(app)
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(club_bp)
+    app.register_blueprint(event_bp)
+    app.register_blueprint(registration_bp)
+    app.register_blueprint(attendance_bp)
+    app.register_blueprint(finance_bp)
+    app.register_blueprint(support_bp)
+
+    with app.app_context():
+        from models import user_club, event, registration_ticket, finance, membership, feedback, faq, notification
+        db.create_all()
+
+    return app
+
+if "pytest" not in sys.modules:
+    app = create_app()
+
+if __name__ == "__main__":
+    host = os.getenv("FLASK_HOST", "0.0.0.0")
+    port = int(os.getenv("FLASK_PORT", 5000))
+    debug = os.getenv("FLASK_DEBUG", "False").lower() == "true"
+    app.run(host=host, port=port, debug=debug)
+
+==================== FILE: src/config.py ====================
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+
+class Config:
+    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-csai203")
+    SQLALCHEMY_DATABASE_URI = os.getenv(
+        "DATABASE_URL",
+        f"sqlite:///{os.path.join(BASE_DIR, 'campus_hub.db')}"
+    )
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads", "receipts")
+    PRIVATE_RECEIPT_FOLDER = os.path.join(BASE_DIR, "instance", "private_receipts")
+    PROFILE_UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads", "profiles")
+    EVENT_UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads", "events")
+    ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+    MAX_CONTENT_LENGTH = 5 * 1024 * 1024
+    MAIL_SERVER = os.getenv("MAIL_SERVER", "smtp.gmail.com")
+    MAIL_PORT = int(os.getenv("MAIL_PORT", 587))
+    MAIL_USE_TLS = os.getenv("MAIL_USE_TLS", "True").lower() == "true"
+    MAIL_USERNAME = os.getenv("MAIL_USERNAME", "")
+    MAIL_PASSWORD = os.getenv("MAIL_PASSWORD", "")
+    MAIL_DEFAULT_SENDER = os.getenv("MAIL_DEFAULT_SENDER", "noreply@zewailcity.edu.eg")
+    MAIL_SUPPRESS_SEND = os.getenv("MAIL_SUPPRESS_SEND", "True").lower() == "true"
+
+==================== FILE: src/extensions.py ====================
+from flask_sqlalchemy import SQLAlchemy
+from flask_mail import Mail
+
+db = SQLAlchemy()
+mail = Mail()
+
+==================== FILE: src/models/__init__.py ====================
+
+==================== FILE: src/models/event.py ====================
+from datetime import datetime
+from sqlalchemy.orm import joinedload
+from extensions import db
+
+
+class Event(db.Model):
+    __tablename__ = "events"
+
+    eventID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    clubID = db.Column(db.Integer, db.ForeignKey("clubs.clubID"), nullable=False)
+    title = db.Column(db.String(150), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    category = db.Column(db.String(50), nullable=False, default="General")
+    eventDate = db.Column(db.Date, nullable=False, index=True)
+    timeSlot = db.Column(db.String(50), nullable=False)  # Format: "HH:MM - HH:MM"
+    venueLocation = db.Column(db.String(100), nullable=False)
+    maxCapacity = db.Column(db.Integer, nullable=False)
+    availableSeats = db.Column(db.Integer, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="Published")  # Scheduled, Published, Completed, Cancelled
+    posterImagePath = db.Column(db.String(255), nullable=True)
+    cancellationReason = db.Column(db.Text, nullable=True)  # FR-11
+
+    club = db.relationship("StudentClub", backref=db.backref("events", lazy=True))
+
+    def checkSeatAvailability(self) -> bool:
+        return self.availableSeats > 0 and self.status == "Published"
+
+    def decrementSeats(self) -> bool:
+        if self.availableSeats <= 0:
+            return False
+        self.availableSeats -= 1
+        return True
+
+    def incrementSeats(self) -> bool:
+        if self.availableSeats >= self.maxCapacity:
+            return False
+        self.availableSeats += 1
+        return True
+
+    @classmethod
+    def claim_seat_atomic(cls, event_id: int) -> bool:
+        """NFR-04: Atomically decrement availableSeats only if Published and seats > 0."""
+        updated_rows = (
+            db.session.query(cls)
+            .filter(
+                cls.eventID == event_id,
+                cls.status == "Published",
+                cls.availableSeats > 0,
+            )
+            .update({cls.availableSeats: cls.availableSeats - 1}, synchronize_session="fetch")
+        )
+        return updated_rows == 1
+
+    def markCancelled(self, reason: str, commit: bool = False) -> None:
+        """FR-11: Transition event to Cancelled and store the reason."""
+        self.status = "Cancelled"
+        self.cancellationReason = reason.strip()
+        self.availableSeats = 0
+        if commit:
+            db.session.commit()
+
+    @classmethod
+    def findByID(cls, event_id: int):
+        return db.session.get(cls, event_id)
+
+    @classmethod
+    def get_published_events(
+        cls,
+        search: str = "",
+        category: str = "",
+        club_id: str = "",
+        date_filter: str = "upcoming",
+        today=None,
+        week_end=None,
+    ):
+        """FR-05 & NFR-01: Eager-load clubs to avoid N+1 queries under high concurrency."""
+        query = cls.query.options(joinedload(cls.club)).filter_by(status="Published")
+
+        if search:
+            pattern = f"%{search}%"
+            query = query.filter(
+                db.or_(
+                    cls.title.ilike(pattern),
+                    cls.description.ilike(pattern),
+                    cls.venueLocation.ilike(pattern),
+                )
+            )
+
+        if category:
+            query = query.filter(cls.category == category)
+
+        if club_id.isdigit():
+            query = query.filter(cls.clubID == int(club_id))
+
+        if today is not None:
+            if date_filter == "upcoming":
+                query = query.filter(cls.eventDate >= today)
+            elif date_filter == "this_week" and week_end is not None:
+                query = query.filter(cls.eventDate.between(today, week_end))
+            elif date_filter == "past":
+                query = query.filter(cls.eventDate < today)
+
+        return query.order_by(cls.eventDate.asc(), cls.timeSlot.asc()).all()
+
+    @staticmethod
+    def _parse_time_slot(time_slot: str):
+        """Parse 'HH:MM - HH:MM' into (start_time, end_time) for overlap checks."""
+        try:
+            parts = [p.strip() for p in time_slot.split("-")]
+            if len(parts) != 2:
+                return None, None
+            start = datetime.strptime(parts[0], "%H:%M").time()
+            end = datetime.strptime(parts[1], "%H:%M").time()
+            return start, end
+        except ValueError:
+            return None, None
+
+    @classmethod
+    def isVenueBooked(cls, venue: str, event_date, time_slot: str, exclude_event_id: int = None) -> bool:
+        """Check if the same venue is already booked on the same date and overlapping time slot (FR-04)."""
+        query = cls.query.filter(
+            db.func.lower(cls.venueLocation) == venue.strip().lower(),
+            cls.eventDate == event_date,
+            cls.status == "Published",
+        )
+        if exclude_event_id is not None:
+            query = query.filter(cls.eventID != exclude_event_id)
+
+        existing_events = query.all()
+        new_start, new_end = cls._parse_time_slot(time_slot)
+
+        for ev in existing_events:
+            old_start, old_end = cls._parse_time_slot(ev.timeSlot)
+            if new_start and new_end and old_start and old_end:
+                if new_start < old_end and new_end > old_start:
+                    return True
+            elif ev.timeSlot.strip().lower() == time_slot.strip().lower():
+                return True
+
+        return False
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+
+    def __repr__(self) -> str:
+        return f"<Event {self.eventID}: {self.title!r}>"
+==================== FILE: src/models/faq.py ====================
+from extensions import db
+
+
+DEFAULT_FAQS = [
+    {
+        "category": "Account & Login",
+        "question": "How do I create an account or log in?",
+        "answer": (
+            "Click 'Create an account' on the Login page and register using your Zewail City "
+            "university email. After registering, sign in on the Login page; students are directed "
+            "to their dashboard, Club Leaders to the Club Portal, and Admins to the approvals queue."
+        ),
+        "displayOrder": 1,
+    },
+    {
+        "category": "Account & Login",
+        "question": "How do I update my profile picture, phone number, or bio?",
+        "answer": (
+            "Open 'My Profile' from the navigation bar. You can upload a PNG, JPG, JPEG, or WEBP "
+            "avatar (max 5MB), update your Egyptian mobile or international phone number, and write "
+            "a short bio (up to 500 characters)."
+        ),
+        "displayOrder": 2,
+    },
+    {
+        "category": "Events & Tickets",
+        "question": "How do I register for a campus event and get my QR ticket?",
+        "answer": (
+            "Browse upcoming activities in the Events Feed, open any published event, and click "
+            "'Register Now'. When seats are available, your registration is confirmed immediately, "
+            "a unique digital QR ticket is added to 'My Tickets', and a confirmation notification "
+            "and email are sent to you."
+        ),
+        "displayOrder": 1,
+    },
+    {
+        "category": "Events & Tickets",
+        "question": "How to cancel ticket or withdraw my event registration?",
+        "answer": (
+            "Go to 'My Tickets' from the top menu, find the event you want to leave, and click "
+            "'Cancel Registration'. Your QR ticket will be revoked immediately, and if another "
+            "student is waiting on the waitlist, the first student in line (FIFO) is automatically "
+            "promoted and receives a new ticket. Note: You cannot cancel after checking in."
+        ),
+        "displayOrder": 2,
+    },
+    {
+        "category": "Events & Tickets",
+        "question": "What happens when an event is full (Waitlist)?",
+        "answer": (
+            "If an event reaches maximum capacity, you can click 'Event Full - Join Waitlist'. "
+            "You are assigned a FIFO waitlist position. Whenever a registered attendee cancels, "
+            "the next waitlisted student is automatically promoted, issued a QR ticket, and "
+            "notified via both the dashboard and email."
+        ),
+        "displayOrder": 3,
+    },
+    {
+        "category": "Events & Tickets",
+        "question": "What happens if an organizer cancels an event?",
+        "answer": (
+            "If a Club Leader or System Admin cancels an event, its status changes to 'Cancelled' "
+            "with the cancellation reason displayed on the event page. All issued tickets are "
+            "invalidated, and every registered or waitlisted student receives an in-app notification "
+            "and email explaining the cancellation."
+        ),
+        "displayOrder": 4,
+    },
+    {
+        "category": "Clubs & Memberships",
+        "question": "How do I join a student club and view member-only announcements?",
+        "answer": (
+            "Open the 'Clubs' directory, pick an approved club, and click 'Join Club'. Your request "
+            "stays Pending until the Club Leader accepts or rejects it. Once approved, you appear "
+            "as an Active Member and unlock that club's exclusive member-only announcements."
+        ),
+        "displayOrder": 1,
+    },
+    {
+        "category": "Clubs & Memberships",
+        "question": "How can I start a new student club?",
+        "answer": (
+            "From your Profile or the Clubs directory, click '+ Request New Club' and submit the "
+            "proposed club name, category, mission description, and optional faculty advisor details. "
+            "Once Student Affairs approves it, your account is elevated to Club Leader."
+        ),
+        "displayOrder": 2,
+    },
+    {
+        "category": "Club Leaders",
+        "question": "How do Club Leaders check in attendees at the venue?",
+        "answer": (
+            "Club Leaders can open the QR Scanner from their portal to scan students' digital QR "
+            "tickets at the entrance. Valid unused tickets are marked Present automatically; "
+            "duplicate or invalid tickets are rejected."
+        ),
+        "displayOrder": 1,
+    },
+    {
+        "category": "Club Leaders",
+        "question": "How do Club Leaders manage club budgets and expenses?",
+        "answer": (
+            "Use the Club Budget section to submit expense requests with receipts, track remaining "
+            "semester allocations, and view audited category spending reports once reviewed by "
+            "Student Affairs."
+        ),
+        "displayOrder": 2,
+    },
+]
+
+
+class FAQ(db.Model):
+    """Interactive Help & FAQ item (FR-18)."""
+    __tablename__ = "faqs"
+
+    faqID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    category = db.Column(db.String(50), nullable=False, index=True)
+    question = db.Column(db.String(255), nullable=False)
+    answer = db.Column(db.Text, nullable=False)
+    displayOrder = db.Column(db.Integer, nullable=False, default=0)
+
+    @classmethod
+    def get_all_ordered(cls):
+        return cls.query.order_by(cls.category.asc(), cls.displayOrder.asc(), cls.faqID.asc()).all()
+
+    @classmethod
+    def get_categories(cls):
+        rows = db.session.query(cls.category).distinct().order_by(cls.category.asc()).all()
+        return [r[0] for r in rows]
+
+    @classmethod
+    def seed_defaults_if_empty(cls) -> None:
+        if cls.query.first() is not None:
+            return
+        for item in DEFAULT_FAQS:
+            db.session.add(cls(**item))
+        db.session.commit()
+
+    def __repr__(self) -> str:
+        return f"<FAQ {self.faqID}: {self.question[:40]!r}>"
+==================== FILE: src/models/feedback.py ====================
+from datetime import datetime
+from sqlalchemy import func
+from extensions import db
+
+
+class EventFeedback(db.Model):
+    __tablename__ = "event_feedback"
+    __table_args__ = (
+        db.UniqueConstraint("eventID", "userID", name="uq_event_user_feedback"),
+    )
+
+    feedbackID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    eventID = db.Column(
+        db.Integer,
+        db.ForeignKey("events.eventID", ondelete="CASCADE"),
+        nullable=False,
+    )
+    userID = db.Column(
+        db.Integer,
+        db.ForeignKey("users.userID", ondelete="CASCADE"),
+        nullable=False,
+    )
+    rating = db.Column(db.Integer, nullable=False)
+    comment = db.Column(db.Text, nullable=True)
+    submittedAt = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    event = db.relationship(
+        "Event",
+        backref=db.backref("feedbacks", lazy=True, cascade="all, delete-orphan"),
+    )
+    user = db.relationship(
+        "User",
+        backref=db.backref("event_feedbacks", lazy=True, cascade="all, delete-orphan"),
+    )
+
+    @classmethod
+    def get_for_event(cls, event_id):
+        return (
+            cls.query.filter_by(eventID=event_id)
+            .order_by(cls.submittedAt.desc())
+            .all()
+        )
+
+    @classmethod
+    def find_by_event_and_user(cls, event_id, user_id):
+        return cls.query.filter_by(eventID=event_id, userID=user_id).first()
+
+    @classmethod
+    def get_event_summary(cls, event_id):
+        avg_val, total_count = (
+            db.session.query(func.avg(cls.rating), func.count(cls.feedbackID))
+            .filter(cls.eventID == event_id)
+            .first()
+        )
+        return {
+            "average_rating": round(float(avg_val), 2) if avg_val is not None else 0.0,
+            "total_reviews": int(total_count or 0),
+        }
+
+    @classmethod
+    def get_summaries_for_events(cls, event_ids):
+        if not event_ids:
+            return {}
+        rows = (
+            db.session.query(
+                cls.eventID,
+                func.avg(cls.rating),
+                func.count(cls.feedbackID),
+            )
+            .filter(cls.eventID.in_(event_ids))
+            .group_by(cls.eventID)
+            .all()
+        )
+        return {
+            ev_id: {
+                "average_rating": round(float(avg_val), 2) if avg_val is not None else 0.0,
+                "total_reviews": int(cnt or 0),
+            }
+            for ev_id, avg_val, cnt in rows
+        }
+
+    @classmethod
+    def submit_feedback(cls, event_id, user_id, rating, comment=""):
+        rating_int = int(rating)
+        if rating_int < 1 or rating_int > 5:
+            raise ValueError("Rating must be between 1 and 5.")
+
+        existing = cls.find_by_event_and_user(event_id, user_id)
+        if existing:
+            return existing, "already_submitted"
+
+        entry = cls(
+            eventID=event_id,
+            userID=user_id,
+            rating=rating_int,
+            comment=(comment or "").strip() or None,
+        )
+        db.session.add(entry)
+        db.session.commit()
+        return entry, "created"
+==================== FILE: src/models/finance.py ====================
+from datetime import date
+from decimal import Decimal
+from sqlalchemy import func
+from extensions import db
+
+
+class ClubBudget(db.Model):
+    __tablename__ = "budgets"
+
+    budgetID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    clubID = db.Column(db.Integer, db.ForeignKey("clubs.clubID", ondelete="CASCADE"), nullable=False)
+    academicSemester = db.Column(db.String(30), nullable=False)
+    allocatedAmount = db.Column(db.Numeric(10, 2), nullable=False)
+    remainingBalance = db.Column(db.Numeric(10, 2), nullable=False)
+
+    club = db.relationship("StudentClub", backref=db.backref("budgets", lazy=True))
+    expenses = db.relationship(
+        "ExpenseRequest",
+        backref="budget",
+        lazy=True,
+        cascade="all, delete-orphan",
+    )
+
+    @property
+    def spent_amount(self) -> Decimal:
+        return Decimal(str(self.allocatedAmount)) - Decimal(str(self.remainingBalance))
+
+    @property
+    def pending_amount(self) -> Decimal:
+        return sum(
+            (Decimal(str(e.amount)) for e in self.expenses if e.auditStatus == "Pending Audit"),
+            Decimal("0.00"),
+        )
+
+    @property
+    def available_to_request(self) -> Decimal:
+        """Remaining balance minus currently pending expense requests."""
+        return Decimal(str(self.remainingBalance)) - self.pending_amount
+
+    @property
+    def utilization_pct(self) -> float:
+        allocated = Decimal(str(self.allocatedAmount))
+        if allocated <= Decimal("0.00"):
+            return 0.0
+        return round(float((self.spent_amount / allocated) * Decimal("100")), 1)
+
+    def canCoverExpense(self, amount: Decimal) -> bool:
+        return Decimal("0.00") < amount <= self.available_to_request
+
+    def deductExpense(self, amount: Decimal) -> bool:
+        amount = Decimal(str(amount))
+        if amount <= Decimal("0.00") or amount > Decimal(str(self.remainingBalance)):
+            return False
+        self.remainingBalance = Decimal(str(self.remainingBalance)) - amount
+        return True
+
+    @classmethod
+    def findByID(cls, budget_id: int):
+        if not budget_id:
+            return None
+        return db.session.get(cls, budget_id)
+
+    @classmethod
+    def get_for_clubs(cls, club_ids: list, semester: str = None):
+        if not club_ids:
+            return []
+        query = cls.query.filter(cls.clubID.in_(club_ids))
+        if semester and semester != "All":
+            query = query.filter(cls.academicSemester == semester)
+        return query.order_by(cls.budgetID.desc()).all()
+
+    @classmethod
+    def get_all_ordered(cls, club_id: int = None, semester: str = None):
+        query = cls.query
+        if club_id:
+            query = query.filter(cls.clubID == club_id)
+        if semester and semester != "All":
+            query = query.filter(cls.academicSemester == semester)
+        return query.order_by(cls.budgetID.desc()).all()
+
+    @classmethod
+    def get_distinct_semesters(cls, club_ids: list = None):
+        query = db.session.query(cls.academicSemester).distinct()
+        if club_ids is not None:
+            if not club_ids:
+                return []
+            query = query.filter(cls.clubID.in_(club_ids))
+        rows = query.order_by(cls.academicSemester.desc()).all()
+        return [r[0] for r in rows]
+
+    @classmethod
+    def allocate_or_topup(cls, club_id: int, semester: str, amount: Decimal):
+        """FR-13: Allocate a new semester budget or top up an existing one."""
+        clean_semester = semester.strip()
+        existing = cls.query.filter_by(
+            clubID=club_id,
+            academicSemester=clean_semester,
+        ).first()
+
+        if existing:
+            existing.allocatedAmount = Decimal(str(existing.allocatedAmount)) + amount
+            existing.remainingBalance = Decimal(str(existing.remainingBalance)) + amount
+            db.session.commit()
+            return existing, False
+
+        new_budget = cls(
+            clubID=club_id,
+            academicSemester=clean_semester,
+            allocatedAmount=amount,
+            remainingBalance=amount,
+        )
+        db.session.add(new_budget)
+        db.session.commit()
+        return new_budget, True
+
+    @classmethod
+    def get_financial_summary(cls, club_ids: list = None, semester: str = None) -> dict:
+        """FR-16: Aggregate budget allocation, approved spend, pending audit, and remaining balance."""
+        if club_ids is not None:
+            budgets = cls.get_for_clubs(club_ids, semester=semester)
+        else:
+            budgets = cls.get_all_ordered(semester=semester)
+
+        total_allocated = sum((Decimal(str(b.allocatedAmount)) for b in budgets), Decimal("0.00"))
+        total_remaining = sum((Decimal(str(b.remainingBalance)) for b in budgets), Decimal("0.00"))
+        total_spent = total_allocated - total_remaining
+        total_pending = sum((b.pending_amount for b in budgets), Decimal("0.00"))
+        utilization_pct = (
+            round(float((total_spent / total_allocated) * Decimal("100")), 1)
+            if total_allocated > Decimal("0.00")
+            else 0.0
+        )
+
+        budget_items = [
+            {
+                "budget_id": b.budgetID,
+                "club_id": b.clubID,
+                "club_name": b.club.clubName if b.club else f"Club #{b.clubID}",
+                "semester": b.academicSemester,
+                "allocated": float(Decimal(str(b.allocatedAmount))),
+                "spent": float(b.spent_amount),
+                "pending": float(b.pending_amount),
+                "remaining": float(Decimal(str(b.remainingBalance))),
+                "utilization_pct": b.utilization_pct,
+            }
+            for b in budgets
+        ]
+
+        return {
+            "total_allocated": float(total_allocated),
+            "total_spent": float(total_spent),
+            "total_pending": float(total_pending),
+            "total_remaining": float(total_remaining),
+            "utilization_pct": utilization_pct,
+            "budgets": budget_items,
+        }
+
+    @classmethod
+    def get_event_engagement_analytics(cls, club_ids: list = None) -> dict:
+        """FR-16: Compute event turnout, attendance rate, and average ratings (FR-20 integration)."""
+        from models.event import Event
+        from models.registration_ticket import EventRegistration
+        from models.feedback import EventFeedback
+
+        if club_ids is not None and not club_ids:
+            return {
+                "total_events": 0,
+                "total_registrations": 0,
+                "total_present": 0,
+                "attendance_rate_pct": 0.0,
+                "average_rating": 0.0,
+                "total_reviews": 0,
+                "events": [],
+            }
+
+        event_query = Event.query.filter(Event.status != "Cancelled")
+        if club_ids is not None:
+            event_query = event_query.filter(Event.clubID.in_(club_ids))
+        events = event_query.order_by(Event.eventDate.desc()).all()
+
+        if not events:
+            return {
+                "total_events": 0,
+                "total_registrations": 0,
+                "total_present": 0,
+                "attendance_rate_pct": 0.0,
+                "average_rating": 0.0,
+                "total_reviews": 0,
+                "events": [],
+            }
+
+        event_ids = [ev.eventID for ev in events]
+
+        reg_rows = (
+            db.session.query(
+                EventRegistration.eventID,
+                EventRegistration.attendanceStatus,
+                func.count(EventRegistration.registrationID),
+            )
+            .filter(
+                EventRegistration.eventID.in_(event_ids),
+                EventRegistration.attendanceStatus.in_(["Registered", "Present"]),
+            )
+            .group_by(EventRegistration.eventID, EventRegistration.attendanceStatus)
+            .all()
+        )
+
+        counts_by_event = {eid: {"registered": 0, "present": 0} for eid in event_ids}
+        for eid, status, cnt in reg_rows:
+            counts_by_event[eid]["registered"] += int(cnt)
+            if status == "Present":
+                counts_by_event[eid]["present"] += int(cnt)
+
+        feedback_summaries = EventFeedback.get_summaries_for_events(event_ids)
+
+        total_registrations = 0
+        total_present = 0
+        weighted_rating_sum = 0.0
+        total_reviews = 0
+        event_rows = []
+
+        for ev in events:
+            reg_count = counts_by_event[ev.eventID]["registered"]
+            pres_count = counts_by_event[ev.eventID]["present"]
+            rate = round((pres_count / reg_count) * 100, 1) if reg_count > 0 else 0.0
+
+            fb = feedback_summaries.get(ev.eventID, {"average_rating": 0.0, "total_reviews": 0})
+            total_registrations += reg_count
+            total_present += pres_count
+            weighted_rating_sum += fb["average_rating"] * fb["total_reviews"]
+            total_reviews += fb["total_reviews"]
+
+            event_rows.append(
+                {
+                    "event_id": ev.eventID,
+                    "title": ev.title,
+                    "club_name": ev.club.clubName if ev.club else "",
+                    "event_date": ev.eventDate.isoformat(),
+                    "status": ev.status,
+                    "registered": reg_count,
+                    "present": pres_count,
+                    "attendance_rate_pct": rate,
+                    "average_rating": fb["average_rating"],
+                    "total_reviews": fb["total_reviews"],
+                }
+            )
+
+        overall_attendance = (
+            round((total_present / total_registrations) * 100, 1)
+            if total_registrations > 0
+            else 0.0
+        )
+        overall_rating = (
+            round(weighted_rating_sum / total_reviews, 2)
+            if total_reviews > 0
+            else 0.0
+        )
+
+        return {
+            "total_events": len(events),
+            "total_registrations": total_registrations,
+            "total_present": total_present,
+            "attendance_rate_pct": overall_attendance,
+            "average_rating": overall_rating,
+            "total_reviews": total_reviews,
+            "events": event_rows[:10],
+        }
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+
+    def __repr__(self) -> str:
+        return f"<ClubBudget {self.budgetID}: Club={self.clubID} ({self.academicSemester})>"
+
+
+class ExpenseRequest(db.Model):
+    __tablename__ = "expenses"
+
+    expenseID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    budgetID = db.Column(db.Integer, db.ForeignKey("budgets.budgetID", ondelete="CASCADE"), nullable=False)
+    amount = db.Column(db.Numeric(10, 2), nullable=False)
+    category = db.Column(db.String(50), nullable=False)
+    receiptImagePath = db.Column(db.String(255), nullable=False)
+    submissionDate = db.Column(db.Date, nullable=False, default=date.today)
+    auditStatus = db.Column(db.String(20), nullable=False, default="Pending Audit")  # Pending Audit, Approved, Rejected
+
+    @classmethod
+    def findByID(cls, expense_id: int):
+        if not expense_id:
+            return None
+        return db.session.get(cls, expense_id)
+
+    @classmethod
+    def get_for_budgets(cls, budget_ids: list, status: str = None):
+        if not budget_ids:
+            return []
+        query = cls.query.filter(cls.budgetID.in_(budget_ids))
+        if status and status != "All":
+            query = query.filter(cls.auditStatus == status)
+        return query.order_by(cls.submissionDate.desc(), cls.expenseID.desc()).all()
+
+    @classmethod
+    def get_filtered(cls, status: str = None, club_ids: list = None, semester: str = None):
+        if club_ids is not None and not club_ids:
+            return []
+        query = cls.query.join(ClubBudget, cls.budgetID == ClubBudget.budgetID)
+        if club_ids is not None:
+            query = query.filter(ClubBudget.clubID.in_(club_ids))
+        if semester and semester != "All":
+            query = query.filter(ClubBudget.academicSemester == semester)
+        if status and status != "All":
+            query = query.filter(cls.auditStatus == status)
+        return query.order_by(cls.submissionDate.desc(), cls.expenseID.desc()).all()
+
+    @classmethod
+    def count_by_status(cls, status: str, club_ids: list = None) -> int:
+        if club_ids is not None and not club_ids:
+            return 0
+        query = cls.query.join(ClubBudget, cls.budgetID == ClubBudget.budgetID).filter(
+            cls.auditStatus == status
+        )
+        if club_ids is not None:
+            query = query.filter(ClubBudget.clubID.in_(club_ids))
+        return query.count()
+
+    @classmethod
+    def get_category_breakdown(
+        cls,
+        club_ids: list = None,
+        semester: str = None,
+        status: str = "Approved",
+    ) -> list:
+        """FR-16: Real-time category spending breakdown for Chart.js visualizations."""
+        if club_ids is not None and not club_ids:
+            return []
+
+        query = (
+            db.session.query(
+                cls.category,
+                func.sum(cls.amount),
+                func.count(cls.expenseID),
+            )
+            .join(ClubBudget, cls.budgetID == ClubBudget.budgetID)
+        )
+        if status and status != "All":
+            query = query.filter(cls.auditStatus == status)
+        if club_ids is not None:
+            query = query.filter(ClubBudget.clubID.in_(club_ids))
+        if semester and semester != "All":
+            query = query.filter(ClubBudget.academicSemester == semester)
+
+        rows = (
+            query.group_by(cls.category)
+            .order_by(func.sum(cls.amount).desc())
+            .all()
+        )
+        return [
+            {
+                "category": cat,
+                "total": round(float(total or 0), 2),
+                "count": int(cnt or 0),
+            }
+            for cat, total, cnt in rows
+        ]
+
+    @classmethod
+    def get_status_breakdown(cls, club_ids: list = None, semester: str = None) -> dict:
+        """FR-16: Count and total value of expenses per audit status."""
+        base = {
+            "Approved": {"count": 0, "total": 0.0},
+            "Pending Audit": {"count": 0, "total": 0.0},
+            "Rejected": {"count": 0, "total": 0.0},
+        }
+        if club_ids is not None and not club_ids:
+            return base
+
+        query = (
+            db.session.query(
+                cls.auditStatus,
+                func.count(cls.expenseID),
+                func.sum(cls.amount),
+            )
+            .join(ClubBudget, cls.budgetID == ClubBudget.budgetID)
+        )
+        if club_ids is not None:
+            query = query.filter(ClubBudget.clubID.in_(club_ids))
+        if semester and semester != "All":
+            query = query.filter(ClubBudget.academicSemester == semester)
+
+        for status, cnt, total in query.group_by(cls.auditStatus).all():
+            base[status] = {
+                "count": int(cnt or 0),
+                "total": round(float(total or 0), 2),
+            }
+        return base
+
+    def approve(self) -> bool:
+        """Approve expense and deduct amount from the parent club budget (FR-15)."""
+        if self.auditStatus != "Pending Audit" or not self.budget:
+            return False
+        if not self.budget.deductExpense(Decimal(str(self.amount))):
+            return False
+        self.auditStatus = "Approved"
+        db.session.commit()
+        return True
+
+    def reject(self) -> bool:
+        """Reject expense without deducting from budget (FR-15)."""
+        if self.auditStatus != "Pending Audit":
+            return False
+        self.auditStatus = "Rejected"
+        db.session.commit()
+        return True
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+
+    def __repr__(self) -> str:
+        return f"<ExpenseRequest {self.expenseID}: {self.amount} EGP ({self.auditStatus})>"
+==================== FILE: src/models/membership.py ====================
+from datetime import datetime, timezone
+from extensions import db
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class ClubMembership(db.Model):
+    """FR-12: Student club membership applications and approval lifecycle."""
+    __tablename__ = "club_memberships"
+    __table_args__ = (
+        db.UniqueConstraint("userID", "clubID", name="uq_user_club"),
+    )
+
+    membershipID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    userID = db.Column(
+        db.Integer, db.ForeignKey("users.userID", ondelete="CASCADE"), nullable=False
+    )
+    clubID = db.Column(
+        db.Integer, db.ForeignKey("clubs.clubID", ondelete="CASCADE"), nullable=False
+    )
+    status = db.Column(db.String(20), nullable=False, default="Pending")
+    appliedAt = db.Column(db.DateTime, nullable=False, default=_utc_now)
+    reviewedAt = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship(
+        "User",
+        backref=db.backref("memberships", lazy=True, cascade="all, delete-orphan"),
+    )
+    club = db.relationship(
+        "StudentClub",
+        backref=db.backref("membership_records", lazy=True, cascade="all, delete-orphan"),
+    )
+
+    @classmethod
+    def findByID(cls, membership_id: int):
+        return db.session.get(cls, membership_id)
+
+    @classmethod
+    def get_for_user_and_club(cls, user_id: int, club_id: int):
+        return cls.query.filter_by(userID=user_id, clubID=club_id).first()
+
+    @classmethod
+    def is_approved_member(cls, user_id: int, club_id: int) -> bool:
+        return (
+            cls.query.filter_by(userID=user_id, clubID=club_id, status="Approved").first()
+            is not None
+        )
+
+    @classmethod
+    def apply(cls, user_id: int, club_id: int):
+        """Create a Pending request or allow re-application after rejection."""
+        existing = cls.get_for_user_and_club(user_id, club_id)
+        if existing:
+            if existing.status == "Approved":
+                return existing, "already_approved"
+            if existing.status == "Pending":
+                return existing, "already_pending"
+            existing.status = "Pending"
+            existing.appliedAt = _utc_now()
+            existing.reviewedAt = None
+            db.session.commit()
+            return existing, "reapplied"
+
+        record = cls(
+            userID=user_id,
+            clubID=club_id,
+            status="Pending",
+            appliedAt=_utc_now(),
+        )
+        db.session.add(record)
+        db.session.commit()
+        return record, "created"
+
+    def review(self, decision: str) -> None:
+        if decision not in ("Approved", "Rejected"):
+            raise ValueError("Decision must be 'Approved' or 'Rejected'.")
+        self.status = decision
+        self.reviewedAt = _utc_now()
+        db.session.commit()
+
+    @classmethod
+    def get_for_user(cls, user_id: int, status: str = None):
+        query = cls.query.filter_by(userID=user_id)
+        if status:
+            query = query.filter_by(status=status)
+        return query.order_by(cls.appliedAt.desc()).all()
+
+    @classmethod
+    def get_for_clubs(cls, club_ids: list, status: str = None):
+        if not club_ids:
+            return []
+        query = cls.query.filter(cls.clubID.in_(club_ids))
+        if status:
+            query = query.filter_by(status=status)
+        return query.order_by(cls.appliedAt.desc()).all()
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+
+
+class ClubAnnouncement(db.Model):
+    """FR-12: Exclusive member-only announcements published by Club Leaders."""
+    __tablename__ = "club_announcements"
+
+    announcementID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    clubID = db.Column(
+        db.Integer, db.ForeignKey("clubs.clubID", ondelete="CASCADE"), nullable=False
+    )
+    title = db.Column(db.String(150), nullable=False)
+    content = db.Column(db.Text, nullable=False)
+    createdAt = db.Column(db.DateTime, nullable=False, default=_utc_now)
+
+    club = db.relationship(
+        "StudentClub",
+        backref=db.backref("announcements", lazy=True, cascade="all, delete-orphan"),
+    )
+
+    @classmethod
+    def findByID(cls, announcement_id: int):
+        return db.session.get(cls, announcement_id)
+
+    @classmethod
+    def create_announcement(cls, club_id: int, title: str, content: str):
+        announcement = cls(
+            clubID=club_id,
+            title=title.strip(),
+            content=content.strip(),
+            createdAt=_utc_now(),
+        )
+        db.session.add(announcement)
+        db.session.commit()
+        return announcement
+
+    @classmethod
+    def get_for_club(cls, club_id: int):
+        return cls.query.filter_by(clubID=club_id).order_by(cls.createdAt.desc()).all()
+
+    @classmethod
+    def get_for_clubs(cls, club_ids: list):
+        if not club_ids:
+            return []
+        return (
+            cls.query.filter(cls.clubID.in_(club_ids))
+            .order_by(cls.createdAt.desc())
+            .all()
+        )
+
+    def delete(self) -> None:
+        db.session.delete(self)
+        db.session.commit()
+==================== FILE: src/models/notification.py ====================
+from datetime import datetime, timezone
+from extensions import db
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class Notification(db.Model):
+    """In-app notification record (FR-07, FR-08, FR-11, FR-17)."""
+    __tablename__ = "notifications"
+
+    notificationID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    userID = db.Column(
+        db.Integer, db.ForeignKey("users.userID", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title = db.Column(db.String(150), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    notifType = db.Column(db.String(30), nullable=False, default="General")  # Ticket, Waitlist, Cancellation, Membership, General
+    isRead = db.Column(db.Boolean, nullable=False, default=False)
+    createdAt = db.Column(db.DateTime, nullable=False, default=_utc_now)
+
+    user = db.relationship(
+        "User",
+        backref=db.backref("notifications", lazy=True, cascade="all, delete-orphan"),
+    )
+
+    @classmethod
+    def findByID(cls, notification_id: int):
+        return db.session.get(cls, notification_id)
+
+    @classmethod
+    def create_notification(
+        cls,
+        user_id: int,
+        title: str,
+        message: str,
+        notif_type: str = "General",
+        commit: bool = True,
+    ):
+        notif = cls(
+            userID=user_id,
+            title=title.strip()[:150],
+            message=message.strip(),
+            notifType=notif_type,
+            isRead=False,
+            createdAt=_utc_now(),
+        )
+        db.session.add(notif)
+        if commit:
+            db.session.commit()
+        return notif
+
+    @classmethod
+    def get_for_user(cls, user_id: int, unread_only: bool = False, limit: int = 10):
+        query = cls.query.filter_by(userID=user_id)
+        if unread_only:
+            query = query.filter_by(isRead=False)
+        return query.order_by(cls.createdAt.desc()).limit(limit).all()
+
+    @classmethod
+    def count_unread(cls, user_id: int) -> int:
+        return cls.query.filter_by(userID=user_id, isRead=False).count()
+
+    def mark_as_read(self, commit: bool = True) -> None:
+        self.isRead = True
+        if commit:
+            db.session.commit()
+
+    @classmethod
+    def mark_all_read(cls, user_id: int) -> None:
+        cls.query.filter_by(userID=user_id, isRead=False).update({"isRead": True})
+        db.session.commit()
+
+    def __repr__(self) -> str:
+        return f"<Notification {self.notificationID}: User={self.userID} Read={self.isRead}>"
+==================== FILE: src/models/registration_ticket.py ====================
+import threading
+from datetime import datetime
+from extensions import db
+from services.qr_service import generate_qr_payload
+
+# Process-level mutex paired with DB atomic seat updates (guarantees zero overbooking on both SQLite & MySQL)
+REGISTRATION_LOCK = threading.Lock()
+
+
+class EventRegistration(db.Model):
+    __tablename__ = "registrations"
+
+    registrationID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    userID = db.Column(db.Integer, db.ForeignKey("users.userID", ondelete="CASCADE"), nullable=False)
+    eventID = db.Column(db.Integer, db.ForeignKey("events.eventID", ondelete="CASCADE"), nullable=False)
+    registrationDate = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    attendanceStatus = db.Column(db.String(20), nullable=False, default="Registered")  # Registered, Waitlisted, Present, Cancelled
+    waitlistPosition = db.Column(db.Integer, nullable=False, default=0)
+
+    user = db.relationship("User", backref=db.backref("registrations", lazy=True))
+    event = db.relationship("Event", backref=db.backref("registrations", lazy=True))
+    ticket = db.relationship(
+        "DigitalTicket",
+        backref="registration",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+    @classmethod
+    def findByID(cls, registration_id: int):
+        return db.session.get(cls, registration_id)
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+
+    def __repr__(self) -> str:
+        return f"<EventRegistration {self.registrationID}: User={self.userID} Event={self.eventID} ({self.attendanceStatus})>"
+
+
+class DigitalTicket(db.Model):
+    __tablename__ = "tickets"
+
+    ticketID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    registrationID = db.Column(
+        db.Integer,
+        db.ForeignKey("registrations.registrationID", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    qrCodePayload = db.Column(db.String(255), nullable=False, unique=True)
+    issuanceTimestamp = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    isUsed = db.Column(db.Boolean, nullable=False, default=False)
+
+    @staticmethod
+    def generatePayload(event_id: int, user_id: int) -> str:
+        """Generate a unique, tamper-resistant QR payload string (FR-07)."""
+        return generate_qr_payload(event_id, user_id)
+
+    @classmethod
+    def validateQRPayload(cls, payload: str):
+        """Find a valid DigitalTicket matching the scanned QR payload (FR-09, FR-11)."""
+        if not payload or not payload.strip():
+            return None
+        ticket = cls.query.filter_by(qrCodePayload=payload.strip()).first()
+        if not ticket or not ticket.registration:
+            return None
+        if ticket.registration.attendanceStatus == "Cancelled":
+            return None
+        if ticket.registration.event and ticket.registration.event.status == "Cancelled":
+            return None
+        return ticket
+
+    def markTicketUsed(self) -> None:
+        """Mark the ticket as used and update attendee status to Present (FR-09)."""
+        self.isUsed = True
+        if self.registration:
+            self.registration.attendanceStatus = "Present"
+        db.session.commit()
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+
+    def __repr__(self) -> str:
+        return f"<DigitalTicket {self.ticketID}: Used={self.isUsed}>"
+==================== FILE: src/models/user_club.py ====================
+from datetime import date
+import bcrypt
+from extensions import db
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    userID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    fullName = db.Column(db.String(100), nullable=False)
+    universityEmail = db.Column(db.String(120), unique=True, nullable=False)
+    hashedPassword = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(30), nullable=False, default="Student")
+    contactPhone = db.Column(db.String(20), nullable=True)
+    bio = db.Column(db.Text, nullable=True)
+    profilePicture = db.Column(db.String(255), nullable=True)
+    isFirstLogin = db.Column(db.Boolean, default=True, nullable=False)
+
+    clubs = db.relationship("StudentClub", backref="leader", lazy=True)
+
+    @property
+    def affiliated_clubs(self):
+        """Return approved StudentClub objects derived from ClubMembership (FR-12)."""
+        records = getattr(self, "memberships", [])
+        return [m.club for m in records if m.status == "Approved" and m.club is not None]
+
+    def set_password(self, plain_password: str) -> None:
+        salt = bcrypt.gensalt()
+        self.hashedPassword = bcrypt.hashpw(
+            plain_password.encode("utf-8"), salt
+        ).decode("utf-8")
+
+    def verifyPassword(self, plain_password: str) -> bool:
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"),
+            self.hashedPassword.encode("utf-8"),
+        )
+
+    def updateProfile(
+        self,
+        full_name: str,
+        contact_phone: str,
+        bio: str = None,
+        profile_picture: str = None,
+    ) -> None:
+        self.fullName = full_name.strip()
+        self.contactPhone = contact_phone.strip() if contact_phone else None
+        self.bio = bio.strip() if bio else None
+        if profile_picture is not None:
+            self.profilePicture = profile_picture
+        db.session.commit()
+
+    def markOnboardingComplete(self) -> None:
+        """Persist dismissal of the Club Leader onboarding modal (FR-19)."""
+        self.isFirstLogin = False
+        db.session.commit()
+
+    def elevateToClubLeader(self) -> None:
+        """Elevate a Student to ClubLeader and trigger first-login onboarding (FR-03, FR-19)."""
+        if self.role == "Student":
+            self.role = "ClubLeader"
+            self.isFirstLogin = True
+            db.session.commit()
+
+    @classmethod
+    def findByEmail(cls, email: str):
+        return cls.query.filter_by(universityEmail=email.strip().lower()).first()
+
+    @classmethod
+    def findByID(cls, user_id: int):
+        return db.session.get(cls, user_id)
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+
+
+class StudentClub(db.Model):
+    __tablename__ = "clubs"
+
+    clubID = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    leaderID = db.Column(db.Integer, db.ForeignKey("users.userID"), nullable=False)
+    clubName = db.Column(db.String(100), unique=True, nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    category = db.Column(db.String(50), nullable=False)
+    creationDate = db.Column(db.Date, nullable=False, default=date.today)
+    approvalStatus = db.Column(db.String(20), nullable=False, default="Pending")
+
+    @property
+    def approved_member_count(self) -> int:
+        records = getattr(self, "membership_records", [])
+        return sum(1 for m in records if m.status == "Approved")
+
+    def updateApprovalStatus(self, new_status: str) -> None:
+        self.approvalStatus = new_status
+        db.session.commit()
+
+    def updateClubDetails(self, description: str, category: str) -> None:
+        self.description = description.strip()
+        self.category = category.strip()
+        db.session.commit()
+
+    @classmethod
+    def findByID(cls, club_id: int):
+        return db.session.get(cls, club_id)
+
+    @classmethod
+    def findByName(cls, club_name: str):
+        return cls.query.filter_by(clubName=club_name.strip()).first()
+
+    @classmethod
+    def getApprovedClubs(cls, category: str = None, search: str = None):
+        query = cls.query.filter_by(approvalStatus="Approved")
+        if category and category != "All":
+            query = query.filter_by(category=category)
+        if search:
+            term = f"%{search.strip()}%"
+            query = query.filter(
+                db.or_(cls.clubName.ilike(term), cls.description.ilike(term))
+            )
+        return query.order_by(cls.clubName.asc()).all()
+
+    @classmethod
+    def getByLeader(cls, leader_id: int):
+        return cls.query.filter_by(leaderID=leader_id).order_by(cls.creationDate.desc()).all()
+
+    @classmethod
+    def getByStatus(cls, status: str):
+        return cls.query.filter_by(approvalStatus=status).order_by(cls.creationDate.desc()).all()
+
+    @classmethod
+    def getAllOrdered(cls):
+        return cls.query.order_by(cls.creationDate.desc()).all()
+
+    def save(self) -> None:
+        db.session.add(self)
+        db.session.commit()
+==================== FILE: src/controllers/__init__.py ====================
+
+==================== FILE: src/controllers/attendance_routes.py ====================
+from datetime import date
+from flask import Blueprint, render_template, request, jsonify, session, redirect, url_for, flash, abort
+from sqlalchemy import or_
+from extensions import db
+from models.user_club import User, StudentClub
+from models.event import Event
+from models.registration_ticket import EventRegistration, DigitalTicket
+from models.feedback import EventFeedback
+from models.notification import Notification
+from controllers.auth_routes import verify_role_access
+
+attendance_bp = Blueprint("attendance", __name__)
+
+
+def _get_leader_events(leader_id):
+    leader_clubs = StudentClub.query.filter_by(
+        leaderID=leader_id,
+        approvalStatus="Approved",
+    ).all()
+    club_ids = [c.clubID for c in leader_clubs]
+    if not club_ids:
+        return []
+    return (
+        Event.query.filter(Event.clubID.in_(club_ids))
+        .order_by(Event.eventDate.desc())
+        .all()
+    )
+
+
+@attendance_bp.route("/scanner")
+@verify_role_access("ClubLeader")
+def scanner():
+    """FR-09 & FR-10: Club Leader On-Site QR Scanner & Manual Check-In Interface."""
+    events = _get_leader_events(session["user_id"])
+    selected_event_id = request.args.get("event_id", type=int)
+
+    stats = {"registered": 0, "present": 0}
+    if events:
+        owned_ids = [e.eventID for e in events]
+        target_ids = [selected_event_id] if selected_event_id in owned_ids else owned_ids
+        stats["registered"] = EventRegistration.query.filter(
+            EventRegistration.eventID.in_(target_ids),
+            EventRegistration.attendanceStatus.in_(["Registered", "Present"]),
+        ).count()
+        stats["present"] = EventRegistration.query.filter(
+            EventRegistration.eventID.in_(target_ids),
+            EventRegistration.attendanceStatus == "Present",
+        ).count()
+
+    return render_template(
+        "tickets/scanner.html",
+        events=events,
+        selected_event_id=selected_event_id,
+        stats=stats,
+    )
+
+
+@attendance_bp.route("/api/scan-ticket", methods=["POST"])
+@verify_role_access("ClubLeader")
+def scan_ticket():
+    """FR-09: Validate scanned QR payload, prevent duplicate check-in, and mark Present."""
+    data = request.get_json(silent=True) or request.form
+    qr_payload = (data.get("qr_payload") or "").strip()
+    selected_event_id = data.get("event_id")
+
+    if not qr_payload:
+        return jsonify({
+            "status": "invalid",
+            "message": "No QR payload received. Please scan a valid ticket.",
+        }), 400
+
+    ticket = DigitalTicket.validateQRPayload(qr_payload)
+    if not ticket or not ticket.registration:
+        return jsonify({
+            "status": "invalid",
+            "message": "Invalid Ticket: QR code was not found in the system.",
+        }), 404
+
+    reg = ticket.registration
+    event = reg.event
+    attendee = reg.user
+
+    if not event or not event.club or event.club.leaderID != session["user_id"]:
+        return jsonify({
+            "status": "invalid",
+            "message": "Unauthorized: This ticket belongs to an event hosted by another club.",
+        }), 403
+
+    if selected_event_id and str(selected_event_id).isdigit():
+        if event.eventID != int(selected_event_id):
+            return jsonify({
+                "status": "invalid",
+                "message": f"Wrong Event: This ticket is for '{event.title}'.",
+            }), 400
+
+    if reg.attendanceStatus == "Cancelled" or event.status == "Cancelled":
+        return jsonify({
+            "status": "invalid",
+            "message": "Cancelled Registration: This ticket has been voided.",
+        }), 400
+
+    attendee_info = {
+        "user_id": attendee.userID if attendee else None,
+        "name": attendee.fullName if attendee else "Student",
+        "email": attendee.universityEmail if attendee else "",
+        "event": event.title,
+        "ticket_id": ticket.ticketID,
+    }
+
+    if ticket.isUsed or reg.attendanceStatus == "Present":
+        return jsonify({
+            "status": "duplicate",
+            "message": f"Ticket Already Used! Ticket #{ticket.ticketID} was already scanned.",
+            "attendee": attendee_info,
+        }), 409
+
+    ticket.markTicketUsed()
+
+    return jsonify({
+        "status": "valid",
+        "message": f"Access Granted! {attendee_info['name']} marked Present.",
+        "attendee": attendee_info,
+    }), 200
+
+
+@attendance_bp.route("/api/manual-checkin/search", methods=["GET"])
+@verify_role_access("ClubLeader")
+def search_manual_checkin():
+    """FR-10: Search registered students by User ID, name, or email for manual check-in."""
+    query_str = request.args.get("q", "").strip()
+    event_id = request.args.get("event_id", type=int)
+
+    events = _get_leader_events(session["user_id"])
+    owned_event_ids = [e.eventID for e in events]
+    if not owned_event_ids:
+        return jsonify({"results": []}), 200
+
+    if event_id:
+        if event_id not in owned_event_ids:
+            return jsonify({"error": "Unauthorized event filter."}), 403
+        target_event_ids = [event_id]
+    else:
+        target_event_ids = owned_event_ids
+
+    q = (
+        EventRegistration.query.join(User, EventRegistration.userID == User.userID)
+        .join(Event, EventRegistration.eventID == Event.eventID)
+        .filter(
+            EventRegistration.eventID.in_(target_event_ids),
+            EventRegistration.attendanceStatus.in_(["Registered", "Present"]),
+            Event.status != "Cancelled",
+        )
+    )
+
+    if query_str:
+        filters = [
+            User.fullName.ilike(f"%{query_str}%"),
+            User.universityEmail.ilike(f"%{query_str}%"),
+        ]
+        if query_str.isdigit():
+            filters.append(User.userID == int(query_str))
+        q = q.filter(or_(*filters))
+
+    registrations = q.order_by(User.fullName.asc()).limit(50).all()
+
+    results = [
+        {
+            "registration_id": reg.registrationID,
+            "user_id": reg.user.userID,
+            "name": reg.user.fullName,
+            "email": reg.user.universityEmail,
+            "event_id": reg.event.eventID,
+            "event_title": reg.event.title,
+            "attendance_status": reg.attendanceStatus,
+            "ticket_id": reg.ticket.ticketID if reg.ticket else None,
+        }
+        for reg in registrations
+    ]
+    return jsonify({"results": results}), 200
+
+
+@attendance_bp.route("/api/manual-checkin", methods=["POST"])
+@verify_role_access("ClubLeader")
+def manual_checkin():
+    """FR-10: Manually mark a registered student as Present."""
+    data = request.get_json(silent=True) or request.form
+    reg_id = data.get("registration_id")
+    user_id = data.get("user_id")
+    event_id = data.get("event_id")
+
+    reg = None
+    if reg_id and str(reg_id).isdigit():
+        reg = db.session.get(EventRegistration, int(reg_id))
+    elif user_id and event_id and str(user_id).isdigit() and str(event_id).isdigit():
+        reg = EventRegistration.query.filter_by(
+            userID=int(user_id),
+            eventID=int(event_id),
+        ).first()
+
+    if not reg or not reg.event:
+        return jsonify({
+            "status": "invalid",
+            "message": "Registration record not found.",
+        }), 404
+
+    event = reg.event
+    if not event.club or event.club.leaderID != session["user_id"]:
+        return jsonify({
+            "status": "invalid",
+            "message": "Unauthorized: You do not lead the club hosting this event.",
+        }), 403
+
+    if event.status == "Cancelled" or reg.attendanceStatus == "Cancelled":
+        return jsonify({
+            "status": "invalid",
+            "message": "Cannot check in a cancelled registration or event.",
+        }), 400
+
+    if reg.attendanceStatus == "Waitlisted":
+        return jsonify({
+            "status": "invalid",
+            "message": "Student is still on the waitlist and does not have a confirmed seat.",
+        }), 400
+
+    attendee_info = {
+        "user_id": reg.user.userID if reg.user else reg.userID,
+        "name": reg.user.fullName if reg.user else "Student",
+        "email": reg.user.universityEmail if reg.user else "",
+        "event": event.title,
+        "registration_id": reg.registrationID,
+    }
+
+    if reg.attendanceStatus == "Present":
+        return jsonify({
+            "status": "duplicate",
+            "message": f"{attendee_info['name']} is already marked Present.",
+            "attendee": attendee_info,
+        }), 409
+
+    if reg.ticket:
+        reg.ticket.markTicketUsed()
+    else:
+        reg.attendanceStatus = "Present"
+        db.session.commit()
+
+    return jsonify({
+        "status": "valid",
+        "message": f"Manual Check-In Successful: {attendee_info['name']} marked Present.",
+        "attendee": attendee_info,
+    }), 200
+
+
+@attendance_bp.route("/events/<int:event_id>/complete", methods=["POST"])
+@verify_role_access("ClubLeader", "SystemAdmin")
+def complete_event(event_id):
+    """FR-20 helper: Mark an event Completed and prompt Present attendees for feedback."""
+    event = db.session.get(Event, event_id)
+    if not event:
+        abort(404)
+
+    role = session.get("role")
+    if role == "ClubLeader" and (not event.club or event.club.leaderID != session["user_id"]):
+        abort(403)
+
+    if event.status == "Cancelled":
+        flash("Cancelled events cannot be marked as completed.", "warning")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    event.status = "Completed"
+    db.session.commit()
+
+    present_regs = EventRegistration.query.filter_by(
+        eventID=event.eventID,
+        attendanceStatus="Present",
+    ).all()
+    for reg in present_regs:
+        Notification.create_notification(
+            user_id=reg.userID,
+            title=f"Rate '{event.title}'",
+            message=f"Thanks for attending '{event.title}'! Share your 1-5 star rating and feedback on the event page.",
+            notif_type="Feedback",
+        )
+
+    flash(
+        f"Event '{event.title}' marked as Completed. {len(present_regs)} attendee(s) prompted for feedback.",
+        "success",
+    )
+    return redirect(url_for("events.event_details", event_id=event.eventID))
+
+
+@attendance_bp.route("/events/<int:event_id>/feedback", methods=["POST"])
+@verify_role_access("Student", "ClubLeader")
+def submit_feedback(event_id):
+    """FR-20: Allow verified attendees (Present) to submit 1-5 star ratings & comments."""
+    event = db.session.get(Event, event_id)
+    if not event:
+        abort(404)
+
+    if event.status == "Cancelled":
+        flash("Feedback cannot be submitted for a cancelled event.", "warning")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    user_id = session["user_id"]
+    reg = EventRegistration.query.filter_by(
+        eventID=event.eventID,
+        userID=user_id,
+    ).first()
+
+    if not reg or reg.attendanceStatus != "Present":
+        abort(403)
+
+    if event.status != "Completed" and event.eventDate > date.today():
+        flash("Feedback opens after the event concludes.", "warning")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    raw_rating = request.form.get("rating", "").strip()
+    comment = request.form.get("comment", "").strip()
+
+    try:
+        rating_val = int(raw_rating)
+        if rating_val < 1 or rating_val > 5:
+            raise ValueError("Out of range")
+    except ValueError:
+        flash("Please select a valid star rating between 1 and 5.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    if len(comment) > 1000:
+        flash("Feedback comment cannot exceed 1000 characters.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    _, outcome = EventFeedback.submit_feedback(
+        event_id=event.eventID,
+        user_id=user_id,
+        rating=rating_val,
+        comment=comment,
+    )
+    if outcome == "already_submitted":
+        flash("You have already submitted feedback for this event.", "info")
+    else:
+        flash("Thank you! Your event rating and feedback have been recorded.", "success")
+
+    return redirect(url_for("events.event_details", event_id=event.eventID))
+==================== FILE: src/controllers/auth_routes.py ====================
+import os
+import re
+import uuid
+from functools import wraps
+from flask import (
+    Blueprint, render_template, request, redirect,
+    url_for, session, flash, abort, current_app
+)
+from models.user_club import User
+from models.membership import ClubMembership
+
+auth_bp = Blueprint("auth", __name__)
+
+PHONE_PATTERN = re.compile(r"^(01[0125]\d{8}|\+201[0125]\d{8}|\+\d{10,15})$")
+
+
+def _allowed_image(filename: str) -> bool:
+    if "." not in filename:
+        return False
+    ext = filename.rsplit(".", 1)[1].lower()
+    return ext in current_app.config.get("ALLOWED_IMAGE_EXTENSIONS", {"png", "jpg", "jpeg", "webp"})
+
+
+def verify_role_access(*allowed_roles):
+    """Decorator enforcing Role-Based Access Control (FR-01 & NFR-02)."""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if "user_id" not in session:
+                flash("Please log in to access this page.", "warning")
+                return redirect(url_for("auth.login"))
+            if allowed_roles and session.get("role") not in allowed_roles:
+                abort(403)
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+
+@auth_bp.app_errorhandler(403)
+def forbidden_error(error):
+    return render_template("errors/403.html"), 403
+
+
+@auth_bp.app_errorhandler(413)
+def file_too_large(error):
+    flash("Uploaded file is too large. Maximum allowed size is 5MB.", "danger")
+    return redirect(request.referrer or url_for("auth.profile"))
+
+
+@auth_bp.route("/")
+def index():
+    if "user_id" in session:
+        role = session.get("role")
+        if role == "SystemAdmin":
+            return redirect(url_for("clubs.admin_clubs"))
+        if role == "ClubLeader":
+            return redirect(url_for("clubs.club_portal"))
+        return redirect(url_for("events.student_dashboard"))
+    return redirect(url_for("auth.login"))
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "POST":
+        full_name = request.form.get("full_name", "").strip()
+        email = request.form.get("university_email", "").strip().lower()
+        password = request.form.get("password", "")
+        contact_phone = request.form.get("contact_phone", "").strip()
+
+        if not full_name or not email or not password:
+            flash("All required fields must be filled.", "danger")
+            return render_template("auth/register.html")
+
+        if contact_phone and not PHONE_PATTERN.fullmatch(contact_phone):
+            flash("Invalid phone format. Use a valid number like 01012345678 or +201012345678.", "danger")
+            return render_template("auth/register.html")
+
+        if User.findByEmail(email):
+            flash("This university email is already registered.", "warning")
+            return render_template("auth/register.html")
+
+        new_user = User(
+            fullName=full_name,
+            universityEmail=email,
+            role="Student",
+            contactPhone=contact_phone or None,
+        )
+        new_user.set_password(password)
+        new_user.save()
+
+        flash("Account created successfully! Please log in.", "success")
+        return redirect(url_for("auth.login"))
+
+    return render_template("auth/register.html")
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        email = request.form.get("university_email", "").strip().lower()
+        password = request.form.get("password", "")
+
+        user = User.findByEmail(email)
+        if user and user.verifyPassword(password):
+            session["user_id"] = user.userID
+            session["full_name"] = user.fullName
+            session["role"] = user.role
+            flash(f"Welcome back, {user.fullName}!", "success")
+
+            if user.role == "SystemAdmin":
+                return redirect(url_for("clubs.admin_clubs"))
+            if user.role == "ClubLeader":
+                return redirect(url_for("clubs.club_portal"))
+            return redirect(url_for("events.student_dashboard"))
+
+        flash("Invalid university email or password.", "danger")
+
+    return render_template("auth/login.html")
+
+
+@auth_bp.route("/logout")
+def logout():
+    session.clear()
+    flash("You have been logged out.", "info")
+    return redirect(url_for("auth.login"))
+
+
+@auth_bp.route("/profile", methods=["GET", "POST"])
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def profile():
+    user = User.findByID(session["user_id"])
+    if not user:
+        abort(404)
+
+    if request.method == "POST":
+        full_name = request.form.get("full_name", "").strip()
+        contact_phone = request.form.get("contact_phone", "").strip()
+        bio = request.form.get("bio", "").strip()
+
+        if not full_name:
+            flash("Full name cannot be empty.", "danger")
+            return redirect(url_for("auth.profile"))
+
+        if contact_phone and not PHONE_PATTERN.fullmatch(contact_phone):
+            flash("Invalid phone number format. Example: 01012345678 or +201012345678.", "danger")
+            return redirect(url_for("auth.profile"))
+
+        if len(bio) > 500:
+            flash("Bio cannot exceed 500 characters.", "danger")
+            return redirect(url_for("auth.profile"))
+
+        new_picture_path = None
+        picture_file = request.files.get("profile_picture")
+        if picture_file and picture_file.filename:
+            if not _allowed_image(picture_file.filename):
+                flash("Invalid image format. Allowed formats: PNG, JPG, JPEG, WEBP.", "danger")
+                return redirect(url_for("auth.profile"))
+
+            upload_dir = current_app.config["PROFILE_UPLOAD_FOLDER"]
+            os.makedirs(upload_dir, exist_ok=True)
+
+            ext = picture_file.filename.rsplit(".", 1)[1].lower()
+            filename = f"user_{user.userID}_{uuid.uuid4().hex[:8]}.{ext}"
+            save_path = os.path.join(upload_dir, filename)
+            picture_file.save(save_path)
+
+            if user.profilePicture:
+                old_full_path = os.path.join(current_app.root_path, "static", user.profilePicture)
+                if os.path.exists(old_full_path):
+                    try:
+                        os.remove(old_full_path)
+                    except OSError:
+                        pass
+
+            new_picture_path = f"uploads/profiles/{filename}"
+
+        user.updateProfile(
+            full_name=full_name,
+            contact_phone=contact_phone,
+            bio=bio,
+            profile_picture=new_picture_path,
+        )
+        session["full_name"] = user.fullName
+        flash("Profile updated successfully!", "success")
+        return redirect(url_for("auth.profile"))
+
+    approved_memberships = ClubMembership.get_for_user(user.userID, status="Approved")
+    pending_memberships = ClubMembership.get_for_user(user.userID, status="Pending")
+    rejected_memberships = ClubMembership.get_for_user(user.userID, status="Rejected")
+
+    return render_template(
+        "auth/profile.html",
+        user=user,
+        approved_memberships=approved_memberships,
+        pending_memberships=pending_memberships,
+        rejected_memberships=rejected_memberships,
+    )
+==================== FILE: src/controllers/club_routes.py ====================
+from flask import Blueprint, render_template, request, redirect, url_for, session, flash, abort, jsonify
+from models.user_club import User, StudentClub
+from models.membership import ClubMembership, ClubAnnouncement
+from models.notification import Notification
+from controllers.auth_routes import verify_role_access
+from services.email_service import send_membership_decision_email
+
+club_bp = Blueprint("clubs", __name__)
+
+CLUB_CATEGORIES = ["All", "Tech", "Academic", "Cultural", "Sports"]
+
+
+@club_bp.route("/clubs")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def clubs_list():
+    """FR-12: Browse approved clubs and check membership status."""
+    category = request.args.get("category", "All").strip()
+    search = request.args.get("q", "").strip()
+    approved_clubs = StudentClub.getApprovedClubs(category=category, search=search)
+
+    user_memberships = ClubMembership.get_for_user(session["user_id"])
+    membership_map = {m.clubID: m.status for m in user_memberships}
+
+    return render_template(
+        "clubs/clubs_list.html",
+        clubs=approved_clubs,
+        membership_map=membership_map,
+        categories=CLUB_CATEGORIES,
+        selected_category=category,
+        search_query=search,
+    )
+
+
+@club_bp.route("/clubs/<int:club_id>")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def club_details(club_id):
+    """FR-12: Club details, join request button, and member-only announcements."""
+    club = StudentClub.findByID(club_id)
+    if not club:
+        abort(404)
+
+    user_id = session["user_id"]
+    role = session.get("role")
+    is_leader = club.leaderID == user_id
+    is_admin = role == "SystemAdmin"
+
+    if club.approvalStatus != "Approved" and not (is_leader or is_admin):
+        abort(403)
+
+    membership = ClubMembership.get_for_user_and_club(user_id, club.clubID)
+    is_approved_member = membership is not None and membership.status == "Approved"
+    can_view_announcements = is_approved_member or is_leader or is_admin
+    announcements = ClubAnnouncement.get_for_club(club.clubID) if can_view_announcements else []
+
+    return render_template(
+        "clubs/club_details.html",
+        club=club,
+        membership=membership,
+        is_leader=is_leader,
+        is_admin=is_admin,
+        can_view_announcements=can_view_announcements,
+        announcements=announcements,
+    )
+
+
+@club_bp.route("/clubs/<int:club_id>/join", methods=["POST"])
+@verify_role_access("Student", "ClubLeader")
+def join_club(club_id):
+    """FR-12: Submit a student membership application (Pending)."""
+    club = StudentClub.findByID(club_id)
+    if not club:
+        abort(404)
+
+    if club.approvalStatus != "Approved":
+        flash("You can only apply to join approved clubs.", "warning")
+        return redirect(url_for("clubs.clubs_list"))
+
+    user_id = session["user_id"]
+    if club.leaderID == user_id:
+        flash("You are the leader of this club.", "info")
+        return redirect(url_for("clubs.club_details", club_id=club.clubID))
+
+    _, outcome = ClubMembership.apply(user_id, club.clubID)
+    if outcome == "created":
+        flash(f"Membership request submitted to '{club.clubName}'! Awaiting Club Leader review.", "success")
+    elif outcome == "reapplied":
+        flash(f"Re-application submitted to '{club.clubName}'! Awaiting Club Leader review.", "success")
+    elif outcome == "already_pending":
+        flash("You already have a pending membership request for this club.", "info")
+    else:
+        flash("You are already an approved member of this club.", "info")
+
+    return redirect(url_for("clubs.club_details", club_id=club.clubID))
+
+
+@club_bp.route("/clubs/apply", methods=["GET", "POST"])
+@verify_role_access("Student", "ClubLeader")
+def apply_club():
+    """FR-03: Submit a formal request to establish a new student club."""
+    if request.method == "POST":
+        club_name = request.form.get("club_name", "").strip()
+        category = request.form.get("category", "").strip()
+        description = request.form.get("description", "").strip()
+        faculty_advisor = request.form.get("faculty_advisor", "").strip()
+
+        if not club_name or not category or not description:
+            flash("Please complete all required fields to submit your club request.", "danger")
+            return render_template("clubs/club_portal.html", mode="apply", clubs=[], show_onboarding=False)
+
+        if StudentClub.findByName(club_name):
+            flash("A club with this name already exists.", "warning")
+            return render_template("clubs/club_portal.html", mode="apply", clubs=[], show_onboarding=False)
+
+        full_description = f"{description}\n\nFaculty Advisor: {faculty_advisor}" if faculty_advisor else description
+
+        club = StudentClub(
+            leaderID=session["user_id"],
+            clubName=club_name,
+            category=category,
+            description=full_description,
+            approvalStatus="Pending",
+        )
+        club.save()
+        flash("Club establishment request submitted! Awaiting Student Affairs approval.", "success")
+        return redirect(url_for("auth.profile"))
+
+    return render_template("clubs/club_portal.html", mode="apply", clubs=[], show_onboarding=False)
+
+
+@club_bp.route("/club/portal", methods=["GET", "POST"])
+@verify_role_access("ClubLeader")
+def club_portal():
+    """FR-03 & FR-19: Club Leader management portal with first-login onboarding modal."""
+    user = User.findByID(session["user_id"])
+    my_clubs = StudentClub.getByLeader(session["user_id"])
+
+    if request.method == "POST":
+        club_id = request.form.get("club_id", type=int)
+        club = StudentClub.findByID(club_id)
+        if not club:
+            abort(404)
+        if club.leaderID != session["user_id"]:
+            abort(403)
+        club.updateClubDetails(
+            request.form.get("description", club.description),
+            request.form.get("category", club.category),
+        )
+        flash("Club details updated successfully!", "success")
+        return redirect(url_for("clubs.club_portal"))
+
+    return render_template(
+        "clubs/club_portal.html",
+        mode="manage",
+        clubs=my_clubs,
+        show_onboarding=bool(user and user.isFirstLogin),
+    )
+
+
+@club_bp.route("/club/onboarding/complete", methods=["POST"])
+@verify_role_access("ClubLeader")
+def complete_onboarding():
+    """FR-19: Mark the Club Leader onboarding tutorial as completed."""
+    user = User.findByID(session["user_id"])
+    if not user:
+        abort(404)
+    user.markOnboardingComplete()
+    return jsonify({"status": "ok", "isFirstLogin": False}), 200
+
+
+@club_bp.route("/club/memberships")
+@verify_role_access("ClubLeader")
+def membership_requests():
+    """FR-12: Review membership applications and manage member-only announcements."""
+    my_clubs = StudentClub.getByLeader(session["user_id"])
+    club_ids = [club.clubID for club in my_clubs]
+    approved_owned_clubs = [club for club in my_clubs if club.approvalStatus == "Approved"]
+
+    pending_requests = ClubMembership.get_for_clubs(club_ids, status="Pending")
+    approved_members = ClubMembership.get_for_clubs(club_ids, status="Approved")
+    rejected_requests = ClubMembership.get_for_clubs(club_ids, status="Rejected")
+    announcements = ClubAnnouncement.get_for_clubs(club_ids)
+
+    return render_template(
+        "clubs/membership_requests.html",
+        my_clubs=approved_owned_clubs,
+        pending_requests=pending_requests,
+        approved_members=approved_members,
+        rejected_requests=rejected_requests,
+        announcements=announcements,
+    )
+
+
+@club_bp.route("/club/memberships/<int:membership_id>/decision", methods=["POST"])
+@verify_role_access("ClubLeader")
+def membership_decision(membership_id):
+    """FR-12: Accept or reject a pending club membership request."""
+    membership = ClubMembership.findByID(membership_id)
+    if not membership:
+        abort(404)
+    if membership.club.leaderID != session["user_id"]:
+        abort(403)
+
+    decision = request.form.get("decision", "").strip()
+    if decision not in ("Approved", "Rejected"):
+        flash("Invalid membership decision.", "danger")
+        return redirect(url_for("clubs.membership_requests"))
+
+    membership.review(decision)
+    Notification.create_notification(
+        user_id=membership.userID,
+        title=f"Membership {decision}: {membership.club.clubName}",
+        message=f"Your membership request to '{membership.club.clubName}' has been {decision.lower()}.",
+        notif_type="Membership",
+    )
+    if membership.user:
+        send_membership_decision_email(membership.user, membership.club, decision)
+
+    if decision == "Approved":
+        flash(f"{membership.user.fullName} has been accepted into '{membership.club.clubName}'.", "success")
+    else:
+        flash(f"{membership.user.fullName}'s request was rejected.", "warning")
+
+    return redirect(url_for("clubs.membership_requests"))
+
+
+@club_bp.route("/club/announcements", methods=["POST"])
+@verify_role_access("ClubLeader")
+def create_announcement():
+    """FR-12: Publish a member-only announcement for an owned approved club."""
+    club_id = request.form.get("club_id", type=int)
+    title = request.form.get("title", "").strip()
+    content = request.form.get("content", "").strip()
+
+    club = StudentClub.findByID(club_id)
+    if not club:
+        abort(404)
+    if club.leaderID != session["user_id"]:
+        abort(403)
+    if club.approvalStatus != "Approved":
+        flash("Only approved clubs can publish member announcements.", "warning")
+        return redirect(url_for("clubs.membership_requests"))
+
+    if not title or not content or len(title) > 150:
+        flash("Please provide a valid title (max 150 chars) and message content.", "danger")
+        return redirect(url_for("clubs.membership_requests"))
+
+    ClubAnnouncement.create_announcement(club.clubID, title, content)
+    flash("Member-only announcement published!", "success")
+    return redirect(url_for("clubs.membership_requests"))
+
+
+@club_bp.route("/club/announcements/<int:announcement_id>/delete", methods=["POST"])
+@verify_role_access("ClubLeader")
+def delete_announcement(announcement_id):
+    """FR-12: Delete an announcement belonging to the leader's club."""
+    announcement = ClubAnnouncement.findByID(announcement_id)
+    if not announcement:
+        abort(404)
+    if announcement.club.leaderID != session["user_id"]:
+        abort(403)
+    announcement.delete()
+    flash("Announcement deleted.", "info")
+    return redirect(url_for("clubs.membership_requests"))
+
+
+@club_bp.route("/admin/clubs")
+@verify_role_access("SystemAdmin")
+def admin_clubs():
+    """FR-03: Student Affairs queue for club creation requests."""
+    pending_clubs = StudentClub.getByStatus("Pending")
+    all_clubs = StudentClub.getAllOrdered()
+    return render_template("clubs/admin_clubs.html", pending_clubs=pending_clubs, all_clubs=all_clubs)
+
+
+@club_bp.route("/admin/clubs/<int:club_id>/decision", methods=["POST"])
+@verify_role_access("SystemAdmin")
+def club_decision(club_id):
+    """FR-03 & FR-19: Approve or reject a club request and elevate leader on approval."""
+    club = StudentClub.findByID(club_id)
+    if not club:
+        abort(404)
+
+    decision = request.form.get("decision", "").strip()
+    if decision == "Approved":
+        club.updateApprovalStatus("Approved")
+        if club.leader:
+            club.leader.elevateToClubLeader()
+        leader_name = club.leader.fullName if club.leader else "the applicant"
+        flash(f"Club '{club.clubName}' approved! {leader_name} is now a Club Leader.", "success")
+    elif decision == "Rejected":
+        club.updateApprovalStatus("Rejected")
+        flash(f"Club '{club.clubName}' request was rejected.", "warning")
+
+    return redirect(url_for("clubs.admin_clubs"))
+==================== FILE: src/controllers/event_routes.py ====================
+import os
+import uuid
+from datetime import date, time, timedelta
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from extensions import db
+from models.user_club import User, StudentClub
+from models.event import Event
+from models.feedback import EventFeedback
+from models.notification import Notification
+from controllers.auth_routes import verify_role_access
+from services.email_service import send_event_cancelled_email
+
+event_bp = Blueprint("events", __name__)
+
+ALLOWED_POSTER_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+EVENT_CATEGORIES = ["Tech", "Academic", "Workshop", "Cultural", "Sports", "Social", "Other"]
+
+
+def _save_poster(file_obj):
+    if not file_obj or not file_obj.filename:
+        return None
+    if "." not in file_obj.filename:
+        raise ValueError("Invalid poster file format.")
+    ext = file_obj.filename.rsplit(".", 1)[1].lower()
+    if ext not in ALLOWED_POSTER_EXTENSIONS:
+        raise ValueError("Poster must be PNG, JPG, JPEG, or WEBP.")
+
+    upload_dir = os.path.join(current_app.root_path, "static", "uploads", "events")
+    os.makedirs(upload_dir, exist_ok=True)
+
+    filename = f"event_{uuid.uuid4().hex[:10]}.{ext}"
+    file_obj.save(os.path.join(upload_dir, filename))
+    return f"uploads/events/{filename}"
+
+
+def _get_student_registrations(user_id: int):
+    try:
+        from models.registration_ticket import EventRegistration
+        return (
+            EventRegistration.query.filter_by(userID=user_id)
+            .filter(EventRegistration.attendanceStatus != "Cancelled")
+            .all()
+        )
+    except Exception:
+        return []
+
+
+def _get_user_event_registration(user_id: int, event_id: int):
+    try:
+        from models.registration_ticket import EventRegistration
+        return (
+            EventRegistration.query.filter_by(userID=user_id, eventID=event_id)
+            .filter(EventRegistration.attendanceStatus != "Cancelled")
+            .first()
+        )
+    except Exception:
+        return None
+
+
+def _get_club_announcements(club_ids: list):
+    if not club_ids:
+        return []
+    try:
+        from models.membership import ClubAnnouncement
+        return ClubAnnouncement.get_for_clubs(club_ids)[:6]
+    except Exception:
+        return []
+
+
+@event_bp.route("/events")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def events_feed():
+    """FR-05 & NFR-01: Event Browsing, Search & Filtering with eager-loaded clubs."""
+    search = request.args.get("q", "").strip()
+    category = request.args.get("category", "").strip()
+    club_id = request.args.get("club_id", "").strip()
+    date_filter = request.args.get("date_filter", "upcoming").strip()
+
+    today = date.today()
+    week_end = today + timedelta(days=7)
+
+    events = Event.get_published_events(
+        search=search,
+        category=category,
+        club_id=club_id,
+        date_filter=date_filter,
+        today=today,
+        week_end=week_end,
+    )
+    clubs = StudentClub.getApprovedClubs()
+
+    filters = {
+        "q": search,
+        "category": category,
+        "club_id": club_id,
+        "date_filter": date_filter,
+    }
+
+    return render_template(
+        "events/events_feed.html",
+        events=events,
+        categories=EVENT_CATEGORIES,
+        clubs=clubs,
+        filters=filters,
+        today=today,
+    )
+
+
+@event_bp.route("/events/create", methods=["GET", "POST"])
+@verify_role_access("ClubLeader")
+def create_event():
+    """FR-04: Event Creation & Venue Conflict Validation."""
+    approved_clubs = StudentClub.query.filter_by(
+        leaderID=session["user_id"],
+        approvalStatus="Approved",
+    ).all()
+
+    if not approved_clubs:
+        flash("You need an approved student club before creating an event.", "warning")
+        return redirect(url_for("clubs.club_portal"))
+
+    if request.method == "POST":
+        club_id = request.form.get("club_id", type=int)
+        title = request.form.get("title", "").strip()
+        description = request.form.get("description", "").strip()
+        category = request.form.get("category", "").strip()
+        venue = request.form.get("venue_location", "").strip()
+        event_date_str = request.form.get("event_date", "").strip()
+        start_time_str = request.form.get("start_time", "").strip()
+        end_time_str = request.form.get("end_time", "").strip()
+        max_capacity_str = request.form.get("max_capacity", "").strip()
+
+        valid_club_ids = {c.clubID for c in approved_clubs}
+        if club_id not in valid_club_ids:
+            flash("Please select one of your approved clubs.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        if not all([title, description, category, venue, event_date_str, start_time_str, end_time_str, max_capacity_str]):
+            flash("All required fields must be filled.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        try:
+            event_date = date.fromisoformat(event_date_str)
+            start_t = time.fromisoformat(start_time_str)
+            end_t = time.fromisoformat(end_time_str)
+            max_capacity = int(max_capacity_str)
+        except (ValueError, TypeError):
+            flash("Please provide valid date, time, and numeric capacity values.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        if event_date < date.today():
+            flash("Event date cannot be in the past.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        if end_t <= start_t:
+            flash("End time must be later than start time.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        if max_capacity <= 0:
+            flash("Maximum capacity must be greater than zero.", "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        time_slot = f"{start_t.strftime('%H:%M')} - {end_t.strftime('%H:%M')}"
+
+        if Event.isVenueBooked(venue, event_date, time_slot):
+            flash(
+                f"Venue Conflict: '{venue}' is already booked on {event_date} during {time_slot}.",
+                "danger",
+            )
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        try:
+            poster_path = _save_poster(request.files.get("poster"))
+        except ValueError as err:
+            flash(str(err), "danger")
+            return render_template(
+                "events/create_event.html",
+                clubs=approved_clubs,
+                categories=EVENT_CATEGORIES,
+                today=date.today().isoformat(),
+            )
+
+        new_event = Event(
+            clubID=club_id,
+            title=title,
+            description=description,
+            category=category,
+            eventDate=event_date,
+            timeSlot=time_slot,
+            venueLocation=venue,
+            maxCapacity=max_capacity,
+            availableSeats=max_capacity,
+            status="Published",
+            posterImagePath=poster_path,
+        )
+        new_event.save()
+
+        flash(f"Event '{new_event.title}' published successfully!", "success")
+        return redirect(url_for("events.event_details", event_id=new_event.eventID))
+
+    return render_template(
+        "events/create_event.html",
+        clubs=approved_clubs,
+        categories=EVENT_CATEGORIES,
+        today=date.today().isoformat(),
+    )
+
+
+@event_bp.route("/events/<int:event_id>")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def event_details(event_id):
+    """Display full details of a single campus event with registration, cancellation & FR-20 feedback hooks."""
+    event = Event.findByID(event_id)
+    if not event:
+        abort(404)
+
+    user_id = session["user_id"]
+    role = session.get("role")
+    user_registration = _get_user_event_registration(user_id, event.eventID)
+    registration_endpoint_ready = "registration.register_event" in current_app.view_functions
+
+    is_organizer = role == "SystemAdmin" or (role == "ClubLeader" and event.club.leaderID == user_id)
+    can_cancel_event = event.status == "Published" and is_organizer
+    can_mark_complete = event.status == "Published" and is_organizer
+
+    feedback_summary = EventFeedback.get_event_summary(event.eventID)
+    feedbacks = EventFeedback.get_for_event(event.eventID)
+    user_feedback = EventFeedback.find_by_event_and_user(event.eventID, user_id)
+    event_concluded = event.status == "Completed" or event.eventDate <= date.today()
+    can_submit_feedback = bool(
+        user_registration
+        and user_registration.attendanceStatus == "Present"
+        and user_feedback is None
+        and event.status != "Cancelled"
+        and event_concluded
+    )
+
+    return render_template(
+        "events/event_details.html",
+        event=event,
+        user_registration=user_registration,
+        registration_endpoint_ready=registration_endpoint_ready,
+        can_cancel_event=can_cancel_event,
+        can_mark_complete=can_mark_complete,
+        is_organizer=is_organizer,
+        feedback_summary=feedback_summary,
+        feedbacks=feedbacks,
+        user_feedback=user_feedback,
+        can_submit_feedback=can_submit_feedback,
+    )
+
+
+@event_bp.route("/events/<int:event_id>/cancel", methods=["POST"])
+@verify_role_access("ClubLeader", "SystemAdmin")
+def cancel_event(event_id):
+    """FR-11: Cancel event, invalidate all tickets, and notify registered/waitlisted attendees."""
+    event = Event.findByID(event_id)
+    if not event:
+        abort(404)
+
+    role = session.get("role")
+    if role == "ClubLeader" and event.club.leaderID != session["user_id"]:
+        abort(403)
+
+    if event.status == "Cancelled":
+        flash("This event has already been cancelled.", "info")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    reason = request.form.get("cancellation_reason", "").strip()
+    if not reason:
+        flash("Please provide a cancellation reason before cancelling the event.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+    if len(reason) > 500:
+        flash("Cancellation reason cannot exceed 500 characters.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    affected_users = []
+    try:
+        from models.registration_ticket import EventRegistration
+
+        locked_event = db.session.query(Event).filter_by(eventID=event.eventID).with_for_update().first()
+        locked_event.markCancelled(reason, commit=False)
+
+        active_regs = (
+            EventRegistration.query.filter_by(eventID=locked_event.eventID)
+            .filter(EventRegistration.attendanceStatus.in_(["Registered", "Waitlisted"]))
+            .all()
+        )
+
+        for reg in active_regs:
+            if reg.user:
+                affected_users.append(reg.user)
+            reg.attendanceStatus = "Cancelled"
+            reg.waitlistPosition = 0
+            if reg.ticket:
+                db.session.delete(reg.ticket)
+            Notification.create_notification(
+                user_id=reg.userID,
+                title=f"Event Cancelled: {locked_event.title}",
+                message=(
+                    f"'{locked_event.title}' scheduled on {locked_event.eventDate} "
+                    f"({locked_event.timeSlot}) was cancelled. Reason: {reason}"
+                ),
+                notif_type="Cancellation",
+                commit=False,
+            )
+
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        flash("Failed to cancel the event. Please try again.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    for attendee in affected_users:
+        send_event_cancelled_email(attendee, event, reason)
+
+    flash(
+        f"Event '{event.title}' has been cancelled. {len(affected_users)} attendee(s) were notified.",
+        "warning",
+    )
+    return redirect(url_for("events.event_details", event_id=event.eventID))
+
+
+@event_bp.route("/dashboard")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def student_dashboard():
+    """FR-17 & FR-20: Personalized Student Dashboard with notifications, club announcements & feedback prompts."""
+    user = User.findByID(session["user_id"])
+    if not user:
+        abort(404)
+    today = date.today()
+
+    all_regs = _get_student_registrations(user.userID)
+    upcoming_registrations = [
+        reg
+        for reg in all_regs
+        if getattr(reg, "event", None)
+        and reg.event.eventDate >= today
+        and reg.event.status == "Published"
+    ]
+    upcoming_registrations.sort(key=lambda r: (r.event.eventDate, r.event.timeSlot))
+
+    # FR-20: Attended & concluded events not yet rated by this student
+    attended_events_to_rate = [
+        reg.event
+        for reg in all_regs
+        if getattr(reg, "event", None)
+        and reg.attendanceStatus == "Present"
+        and reg.event.status != "Cancelled"
+        and (reg.event.status == "Completed" or reg.event.eventDate <= today)
+        and EventFeedback.find_by_event_and_user(reg.event.eventID, user.userID) is None
+    ]
+
+    affiliated_club_ids = [club.clubID for club in user.affiliated_clubs]
+    club_upcoming_events = []
+    if affiliated_club_ids:
+        club_upcoming_events = (
+            Event.query.filter(
+                Event.clubID.in_(affiliated_club_ids),
+                Event.status == "Published",
+                Event.eventDate >= today,
+            )
+            .order_by(Event.eventDate.asc())
+            .limit(6)
+            .all()
+        )
+
+    club_announcements = _get_club_announcements(affiliated_club_ids)
+    notifications = Notification.get_for_user(user.userID, limit=10)
+    unread_count = Notification.count_unread(user.userID)
+    tickets_endpoint_ready = "registration.my_tickets" in current_app.view_functions
+
+    return render_template(
+        "events/dashboard.html",
+        user=user,
+        upcoming_registrations=upcoming_registrations,
+        attended_events_to_rate=attended_events_to_rate,
+        affiliated_clubs=user.affiliated_clubs,
+        club_upcoming_events=club_upcoming_events,
+        club_announcements=club_announcements,
+        notifications=notifications,
+        unread_count=unread_count,
+        tickets_endpoint_ready=tickets_endpoint_ready,
+    )
+
+
+@event_bp.route("/notifications/<int:notification_id>/read", methods=["POST"])
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def mark_notification_read(notification_id):
+    notif = Notification.findByID(notification_id)
+    if not notif:
+        abort(404)
+    if notif.userID != session["user_id"]:
+        abort(403)
+    notif.mark_as_read()
+    return redirect(url_for("events.student_dashboard"))
+
+
+@event_bp.route("/notifications/read-all", methods=["POST"])
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def mark_all_notifications_read():
+    Notification.mark_all_read(session["user_id"])
+    flash("All notifications marked as read.", "info")
+    return redirect(url_for("events.student_dashboard"))
+==================== FILE: src/controllers/finance_routes.py ====================
+import csv
+import io
+import os
+import uuid
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    current_app,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
+from models.user_club import StudentClub
+from models.finance import ClubBudget, ExpenseRequest
+from models.notification import Notification
+from controllers.auth_routes import verify_role_access
+from services.email_service import send_email
+
+finance_bp = Blueprint("finance", __name__)
+
+ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "pdf"}
+EXPENSE_CATEGORIES = [
+    "Event Catering",
+    "Equipment & Hardware",
+    "Marketing & Printing",
+    "Venue & Decorations",
+    "Transportation",
+    "Guest Speaker Honorarium",
+    "Other",
+]
+
+
+def _save_private_receipt(file_obj) -> str:
+    """FR-14 & NFR-02: Save receipt outside static/ in PRIVATE_RECEIPT_FOLDER."""
+    if not file_obj or not file_obj.filename:
+        raise ValueError("Receipt file is required for every expense request.")
+    if "." not in file_obj.filename:
+        raise ValueError("Invalid receipt file format.")
+
+    ext = file_obj.filename.rsplit(".", 1)[1].lower()
+    if ext not in ALLOWED_RECEIPT_EXTENSIONS:
+        raise ValueError("Receipt must be PNG, JPG, JPEG, WEBP, or PDF.")
+
+    private_dir = current_app.config.get(
+        "PRIVATE_RECEIPT_FOLDER",
+        os.path.join(current_app.root_path, "instance", "private_receipts"),
+    )
+    os.makedirs(private_dir, exist_ok=True)
+
+    filename = f"receipt_{uuid.uuid4().hex[:12]}.{ext}"
+    file_obj.save(os.path.join(private_dir, filename))
+    return filename
+
+
+def _safe_csv_cell(value) -> str:
+    """Prevent spreadsheet formula injection in exported CSV cells."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@"):
+        return "'" + text
+    return text
+
+
+def _get_approved_leader_clubs(leader_id: int):
+    return [
+        c for c in StudentClub.getByLeader(leader_id)
+        if c.approvalStatus == "Approved"
+    ]
+
+
+@finance_bp.route("/finance/budget")
+@finance_bp.route("/club/budget")
+@verify_role_access("ClubLeader")
+def club_budget():
+    """FR-13, FR-14 & FR-16: Club Leader Budget Overview, Expense Submission & Analytics."""
+    leader_clubs = _get_approved_leader_clubs(session["user_id"])
+
+    if not leader_clubs:
+        flash("You need an approved student club to access budget management.", "warning")
+        return redirect(url_for("clubs.club_portal"))
+
+    club_ids = [c.clubID for c in leader_clubs]
+    selected_semester = request.args.get("semester", "All").strip() or "All"
+    semesters = ClubBudget.get_distinct_semesters(club_ids=club_ids)
+
+    budgets = ClubBudget.get_for_clubs(club_ids, semester=selected_semester)
+    all_leader_budgets = ClubBudget.get_for_clubs(club_ids)
+    budget_ids = [b.budgetID for b in budgets]
+    expenses = ExpenseRequest.get_for_budgets(budget_ids)
+
+    financial_summary = ClubBudget.get_financial_summary(
+        club_ids=club_ids,
+        semester=selected_semester,
+    )
+    event_analytics = ClubBudget.get_event_engagement_analytics(club_ids=club_ids)
+
+    return render_template(
+        "finance/club_budget.html",
+        clubs=leader_clubs,
+        budgets=budgets,
+        all_leader_budgets=all_leader_budgets,
+        expenses=expenses,
+        categories=EXPENSE_CATEGORIES,
+        semesters=semesters,
+        selected_semester=selected_semester,
+        financial_summary=financial_summary,
+        event_analytics=event_analytics,
+    )
+
+
+@finance_bp.route("/finance/expenses/submit", methods=["POST"])
+@verify_role_access("ClubLeader")
+def submit_expense():
+    """FR-14 & NFR-02: Submit an expense request with mandatory private receipt upload."""
+    budget_id = request.form.get("budget_id", type=int)
+    category = request.form.get("category", "").strip()
+    amount_str = request.form.get("amount", "").strip()
+
+    budget = ClubBudget.findByID(budget_id)
+    if not budget or not budget.club:
+        flash("Invalid club budget selected.", "danger")
+        return redirect(url_for("finance.club_budget"))
+
+    if budget.club.leaderID != session["user_id"]:
+        abort(403)
+
+    if not category or not amount_str:
+        flash("Please specify both expense category and amount.", "danger")
+        return redirect(url_for("finance.club_budget"))
+
+    try:
+        amount = Decimal(amount_str).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        flash("Please enter a valid numeric amount.", "danger")
+        return redirect(url_for("finance.club_budget"))
+
+    if amount <= Decimal("0.00"):
+        flash("Expense amount must be greater than zero.", "danger")
+        return redirect(url_for("finance.club_budget"))
+
+    if not budget.canCoverExpense(amount):
+        flash(
+            f"Insufficient available budget. Available to request: {budget.available_to_request:.2f} EGP.",
+            "danger",
+        )
+        return redirect(url_for("finance.club_budget"))
+
+    try:
+        receipt_filename = _save_private_receipt(request.files.get("receipt_file"))
+    except ValueError as err:
+        flash(str(err), "danger")
+        return redirect(url_for("finance.club_budget"))
+
+    new_expense = ExpenseRequest(
+        budgetID=budget.budgetID,
+        amount=amount,
+        category=category,
+        receiptImagePath=receipt_filename,
+        submissionDate=date.today(),
+        auditStatus="Pending Audit",
+    )
+    new_expense.save()
+
+    flash("Expense request submitted with receipt! Awaiting System Admin audit.", "success")
+    return redirect(url_for("finance.club_budget"))
+
+
+@finance_bp.route("/finance/receipts/<int:expense_id>")
+@verify_role_access("ClubLeader", "SystemAdmin")
+def view_receipt(expense_id):
+    """NFR-02: RBAC & IDOR-protected private receipt inspection endpoint."""
+    expense = ExpenseRequest.findByID(expense_id)
+    if not expense or not expense.budget or not expense.budget.club:
+        abort(404)
+
+    if session.get("role") == "ClubLeader" and expense.budget.club.leaderID != session["user_id"]:
+        abort(403)
+
+    safe_filename = os.path.basename(expense.receiptImagePath or "")
+    if not safe_filename:
+        abort(404)
+
+    private_dir = os.path.abspath(
+        current_app.config.get(
+            "PRIVATE_RECEIPT_FOLDER",
+            os.path.join(current_app.root_path, "instance", "private_receipts"),
+        )
+    )
+    if os.path.isfile(os.path.join(private_dir, safe_filename)):
+        return send_from_directory(private_dir, safe_filename)
+
+    # Legacy fallback for any pre-existing receipts saved under static/uploads/receipts
+    legacy_dir = os.path.abspath(
+        current_app.config.get(
+            "UPLOAD_FOLDER",
+            os.path.join(current_app.root_path, "static", "uploads", "receipts"),
+        )
+    )
+    if os.path.isfile(os.path.join(legacy_dir, safe_filename)):
+        return send_from_directory(legacy_dir, safe_filename)
+
+    abort(404)
+
+
+@finance_bp.route("/finance/audit")
+@verify_role_access("SystemAdmin")
+def audit_expenses():
+    """FR-13, FR-15 & FR-16: System Admin Budget Allocation, Auditing & Analytics Dashboard."""
+    status_filter = request.args.get("status", "Pending Audit").strip() or "Pending Audit"
+    selected_semester = request.args.get("semester", "All").strip() or "All"
+    selected_club_id = request.args.get("club_id", type=int)
+
+    approved_clubs = StudentClub.getApprovedClubs()
+    semesters = ClubBudget.get_distinct_semesters()
+
+    club_filter_ids = [selected_club_id] if selected_club_id else None
+    budgets = ClubBudget.get_all_ordered(club_id=selected_club_id, semester=selected_semester)
+    expenses = ExpenseRequest.get_filtered(
+        status=status_filter,
+        club_ids=club_filter_ids,
+        semester=selected_semester,
+    )
+    pending_count = ExpenseRequest.count_by_status("Pending Audit")
+
+    financial_summary = ClubBudget.get_financial_summary(
+        club_ids=club_filter_ids,
+        semester=selected_semester,
+    )
+    event_analytics = ClubBudget.get_event_engagement_analytics(club_ids=club_filter_ids)
+
+    return render_template(
+        "finance/audit_expenses.html",
+        approved_clubs=approved_clubs,
+        budgets=budgets,
+        expenses=expenses,
+        status_filter=status_filter,
+        semesters=semesters,
+        selected_semester=selected_semester,
+        selected_club_id=selected_club_id,
+        pending_count=pending_count,
+        financial_summary=financial_summary,
+        event_analytics=event_analytics,
+    )
+
+
+@finance_bp.route("/finance/budgets/allocate", methods=["POST"])
+@verify_role_access("SystemAdmin")
+def allocate_budget():
+    """FR-13: Allocate or top-up a semester budget for an approved student club."""
+    club_id = request.form.get("club_id", type=int)
+    semester = request.form.get("academic_semester", "").strip()
+    amount_str = request.form.get("allocated_amount", "").strip()
+
+    club = StudentClub.findByID(club_id) if club_id else None
+    if not club or club.approvalStatus != "Approved":
+        flash("Please select a valid approved club.", "danger")
+        return redirect(url_for("finance.audit_expenses"))
+
+    if not semester or not amount_str:
+        flash("Academic semester and allocated amount are required.", "danger")
+        return redirect(url_for("finance.audit_expenses"))
+
+    try:
+        amount = Decimal(amount_str).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        flash("Please enter a valid budget amount.", "danger")
+        return redirect(url_for("finance.audit_expenses"))
+
+    if amount <= Decimal("0.00"):
+        flash("Allocated budget must be greater than zero.", "danger")
+        return redirect(url_for("finance.audit_expenses"))
+
+    budget, created = ClubBudget.allocate_or_topup(club.clubID, semester, amount)
+
+    Notification.create_notification(
+        user_id=club.leaderID,
+        title=f"Budget {'Allocated' if created else 'Topped Up'}: {club.clubName}",
+        message=(
+            f"Student Affairs {'allocated' if created else 'added'} {amount:.2f} EGP "
+            f"for {semester}. Current remaining balance: {Decimal(str(budget.remainingBalance)):.2f} EGP."
+        ),
+        notif_type="Finance",
+    )
+
+    if created:
+        flash(f"Allocated {amount:.2f} EGP to {club.clubName} for {semester}.", "success")
+    else:
+        flash(f"Added {amount:.2f} EGP to {club.clubName}'s {semester} budget.", "success")
+
+    return redirect(url_for("finance.audit_expenses"))
+
+
+@finance_bp.route("/finance/expenses/<int:expense_id>/review", methods=["POST"])
+@verify_role_access("SystemAdmin")
+def review_expense(expense_id):
+    """FR-15: Approve or Reject a submitted expense request with leader notifications."""
+    expense = ExpenseRequest.findByID(expense_id)
+    if not expense:
+        abort(404)
+
+    action = request.form.get("action", "").strip().lower()
+
+    if expense.auditStatus != "Pending Audit":
+        flash("This expense request has already been audited.", "warning")
+        return redirect(url_for("finance.audit_expenses"))
+
+    club = expense.budget.club if expense.budget else None
+
+    if action == "approve":
+        if expense.approve():
+            if club:
+                Notification.create_notification(
+                    user_id=club.leaderID,
+                    title=f"Expense Approved (#{expense.expenseID})",
+                    message=(
+                        f"Your {expense.category} expense of {Decimal(str(expense.amount)):.2f} EGP "
+                        f"for '{club.clubName}' was approved. Remaining balance: "
+                        f"{Decimal(str(expense.budget.remainingBalance)):.2f} EGP."
+                    ),
+                    notif_type="Finance",
+                )
+                if club.leader:
+                    send_email(
+                        club.leader.universityEmail,
+                        f"Expense Approved: {club.clubName} (#{expense.expenseID})",
+                        (
+                            f"Hello {club.leader.fullName},\n\n"
+                            f"Your expense request #{expense.expenseID} ({expense.category}) for "
+                            f"{Decimal(str(expense.amount)):.2f} EGP has been approved.\n"
+                            f"Remaining semester balance: {Decimal(str(expense.budget.remainingBalance)):.2f} EGP.\n\n"
+                            f"Campus Event & Club Hub"
+                        ),
+                    )
+            flash(
+                f"Expense #{expense.expenseID} ({Decimal(str(expense.amount)):.2f} EGP) approved and deducted from club balance.",
+                "success",
+            )
+        else:
+            flash(
+                "Cannot approve: Expense exceeds the club's current remaining balance.",
+                "danger",
+            )
+    elif action == "reject":
+        expense.reject()
+        if club:
+            Notification.create_notification(
+                user_id=club.leaderID,
+                title=f"Expense Rejected (#{expense.expenseID})",
+                message=(
+                    f"Your {expense.category} expense of {Decimal(str(expense.amount)):.2f} EGP "
+                    f"for '{club.clubName}' was rejected by Student Affairs. No funds were deducted."
+                ),
+                notif_type="Finance",
+            )
+            if club.leader:
+                send_email(
+                    club.leader.universityEmail,
+                    f"Expense Rejected: {club.clubName} (#{expense.expenseID})",
+                    (
+                        f"Hello {club.leader.fullName},\n\n"
+                        f"Your expense request #{expense.expenseID} ({expense.category}) for "
+                        f"{Decimal(str(expense.amount)):.2f} EGP was rejected during auditing.\n"
+                        f"No funds were deducted from your remaining balance.\n\n"
+                        f"Campus Event & Club Hub"
+                    ),
+                )
+        flash(f"Expense #{expense.expenseID} has been rejected.", "info")
+    else:
+        flash("Invalid audit action.", "danger")
+
+    return redirect(url_for("finance.audit_expenses"))
+
+
+@finance_bp.route("/api/finance/analytics", methods=["GET"])
+@verify_role_access("ClubLeader", "SystemAdmin")
+def finance_analytics_api():
+    """FR-16: Real-time JSON financial & event analytics endpoint for Chart.js."""
+    role = session.get("role")
+    semester = request.args.get("semester", "All").strip() or "All"
+    requested_club_id = request.args.get("club_id", type=int)
+
+    if role == "ClubLeader":
+        leader_clubs = _get_approved_leader_clubs(session["user_id"])
+        owned_ids = [c.clubID for c in leader_clubs]
+        if requested_club_id is not None:
+            if requested_club_id not in owned_ids:
+                return jsonify({"error": "Unauthorized club scope."}), 403
+            target_club_ids = [requested_club_id]
+        else:
+            target_club_ids = owned_ids
+        scope = "club_leader"
+    else:
+        target_club_ids = [requested_club_id] if requested_club_id else None
+        scope = "system_admin"
+
+    financial_summary = ClubBudget.get_financial_summary(
+        club_ids=target_club_ids,
+        semester=semester,
+    )
+    category_spending = ExpenseRequest.get_category_breakdown(
+        club_ids=target_club_ids,
+        semester=semester,
+        status="Approved",
+    )
+    status_breakdown = ExpenseRequest.get_status_breakdown(
+        club_ids=target_club_ids,
+        semester=semester,
+    )
+    event_analytics = ClubBudget.get_event_engagement_analytics(club_ids=target_club_ids)
+
+    return jsonify(
+        {
+            "scope": scope,
+            "semester": semester,
+            "summary": {
+                "total_allocated": financial_summary["total_allocated"],
+                "total_spent": financial_summary["total_spent"],
+                "total_pending": financial_summary["total_pending"],
+                "total_remaining": financial_summary["total_remaining"],
+                "utilization_pct": financial_summary["utilization_pct"],
+            },
+            "budgets": financial_summary["budgets"],
+            "category_spending": category_spending,
+            "status_breakdown": status_breakdown,
+            "event_analytics": event_analytics,
+        }
+    ), 200
+
+
+@finance_bp.route("/finance/reports/export", methods=["GET"])
+@verify_role_access("ClubLeader", "SystemAdmin")
+def export_financial_report():
+    """FR-16: Export audited financial & expense ledger as downloadable CSV."""
+    role = session.get("role")
+    semester = request.args.get("semester", "All").strip() or "All"
+    status = request.args.get("status", "All").strip() or "All"
+    requested_club_id = request.args.get("club_id", type=int)
+
+    if role == "ClubLeader":
+        owned_ids = [c.clubID for c in _get_approved_leader_clubs(session["user_id"])]
+        if requested_club_id is not None:
+            if requested_club_id not in owned_ids:
+                abort(403)
+            target_club_ids = [requested_club_id]
+        else:
+            target_club_ids = owned_ids
+    else:
+        target_club_ids = [requested_club_id] if requested_club_id else None
+
+    expenses = ExpenseRequest.get_filtered(
+        status=status,
+        club_ids=target_club_ids,
+        semester=semester,
+    )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "Expense ID",
+            "Submission Date",
+            "Club Name",
+            "Academic Semester",
+            "Category",
+            "Amount (EGP)",
+            "Audit Status",
+            "Budget Allocated (EGP)",
+            "Budget Remaining (EGP)",
+        ]
+    )
+
+    for exp in expenses:
+        budget = exp.budget
+        club_name = budget.club.clubName if (budget and budget.club) else ""
+        writer.writerow(
+            [
+                exp.expenseID,
+                exp.submissionDate.isoformat() if exp.submissionDate else "",
+                _safe_csv_cell(club_name),
+                _safe_csv_cell(budget.academicSemester if budget else ""),
+                _safe_csv_cell(exp.category),
+                f"{Decimal(str(exp.amount)):.2f}",
+                _safe_csv_cell(exp.auditStatus),
+                f"{Decimal(str(budget.allocatedAmount)):.2f}" if budget else "0.00",
+                f"{Decimal(str(budget.remainingBalance)):.2f}" if budget else "0.00",
+            ]
+        )
+
+    csv_content = output.getvalue()
+    filename = f"financial_report_{date.today().isoformat()}.csv"
+    return Response(
+        csv_content,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+==================== FILE: src/controllers/registration_routes.py ====================
+from datetime import datetime
+from flask import Blueprint, abort, render_template, redirect, url_for, session, flash
+from extensions import db
+from models.user_club import User
+from models.event import Event
+from models.registration_ticket import EventRegistration, DigitalTicket, REGISTRATION_LOCK
+from models.notification import Notification
+from controllers.auth_routes import verify_role_access
+from services.email_service import (
+    send_ticket_confirmation_email,
+    send_waitlist_promotion_email,
+)
+
+registration_bp = Blueprint("registration", __name__)
+
+
+@registration_bp.route("/events/<int:event_id>/register", methods=["POST"])
+@verify_role_access("Student")
+def register_event(event_id):
+    """FR-06, FR-07, FR-08 & NFR-04: Atomic registration with concurrency lock, waitlisting, QR ticket, and notifications."""
+    user_id = session["user_id"]
+    confirmed_user = None
+    confirmed_event = None
+    confirmed_ticket = None
+    waitlist_position = None
+
+    with REGISTRATION_LOCK:
+        try:
+            event = db.session.query(Event).filter_by(eventID=event_id).with_for_update().first()
+            if not event or event.status != "Published":
+                db.session.rollback()
+                flash("This event is not available for registration.", "danger")
+                return redirect(url_for("events.events_feed"))
+
+            existing = (
+                EventRegistration.query.filter_by(userID=user_id, eventID=event_id)
+                .filter(EventRegistration.attendanceStatus != "Cancelled")
+                .first()
+            )
+            if existing:
+                db.session.rollback()
+                flash("You are already registered or waitlisted for this event.", "warning")
+                return redirect(url_for("events.event_details", event_id=event_id))
+
+            user = User.findByID(user_id)
+
+            # Case 1: Atomically claim 1 seat if available (NFR-04)
+            if Event.claim_seat_atomic(event_id):
+                registration = EventRegistration(
+                    userID=user_id,
+                    eventID=event_id,
+                    registrationDate=datetime.now(),
+                    attendanceStatus="Registered",
+                    waitlistPosition=0,
+                )
+                db.session.add(registration)
+                db.session.flush()
+
+                ticket = DigitalTicket(
+                    registrationID=registration.registrationID,
+                    qrCodePayload=DigitalTicket.generatePayload(event_id, user_id),
+                    issuanceTimestamp=datetime.now(),
+                    isUsed=False,
+                )
+                db.session.add(ticket)
+
+                Notification.create_notification(
+                    user_id=user_id,
+                    title=f"Ticket Confirmed: {event.title}",
+                    message=(
+                        f"You are confirmed for '{event.title}' on {event.eventDate} "
+                        f"({event.timeSlot}) at {event.venueLocation}. Your QR ticket is ready."
+                    ),
+                    notif_type="Ticket",
+                    commit=False,
+                )
+                db.session.commit()
+
+                confirmed_user = user
+                confirmed_event = event
+                confirmed_ticket = ticket
+            else:
+                # Case 2: Event full -> Add to FIFO Waitlist (FR-08)
+                max_pos = (
+                    db.session.query(db.func.max(EventRegistration.waitlistPosition))
+                    .filter_by(eventID=event_id, attendanceStatus="Waitlisted")
+                    .scalar()
+                ) or 0
+                waitlist_position = max_pos + 1
+
+                waitlist_reg = EventRegistration(
+                    userID=user_id,
+                    eventID=event_id,
+                    registrationDate=datetime.now(),
+                    attendanceStatus="Waitlisted",
+                    waitlistPosition=waitlist_position,
+                )
+                db.session.add(waitlist_reg)
+
+                Notification.create_notification(
+                    user_id=user_id,
+                    title=f"Capacity Full - Waitlisted: {event.title}",
+                    message=(
+                        f"'{event.title}' is at full capacity. You are #{waitlist_position} on the waitlist "
+                        f"and will be automatically promoted if a seat opens up."
+                    ),
+                    notif_type="Waitlist",
+                    commit=False,
+                )
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+            flash("An error occurred while processing your registration. Please try again.", "danger")
+            return redirect(url_for("events.event_details", event_id=event_id))
+
+    if confirmed_ticket:
+        if confirmed_user and confirmed_event:
+            send_ticket_confirmation_email(confirmed_user, confirmed_event, confirmed_ticket)
+        flash("Registration confirmed! Your digital QR ticket is ready.", "success")
+        return redirect(url_for("registration.my_tickets"))
+
+    flash(
+        f"Capacity Full: Event has no remaining seats. You have been added to the waitlist (Position #{waitlist_position}).",
+        "info",
+    )
+    return redirect(url_for("registration.my_tickets"))
+
+
+@registration_bp.route("/registrations/<int:registration_id>/cancel", methods=["POST"])
+@verify_role_access("Student")
+def cancel_registration(registration_id):
+    """Cancel registration, promote next waitlisted student (FIFO), and send notification/email."""
+    user_id = session["user_id"]
+    reg = EventRegistration.findByID(registration_id)
+    if not reg:
+        abort(404)
+
+    if reg.userID != user_id:
+        flash("Unauthorized action.", "danger")
+        return redirect(url_for("registration.my_tickets"))
+
+    if reg.attendanceStatus == "Cancelled":
+        flash("This registration is already cancelled.", "info")
+        return redirect(url_for("registration.my_tickets"))
+
+    if reg.attendanceStatus == "Present":
+        flash("Cannot cancel a registration after checking in.", "warning")
+        return redirect(url_for("registration.my_tickets"))
+
+    promoted_user = None
+    promoted_ticket = None
+    event_ref = None
+
+    with REGISTRATION_LOCK:
+        try:
+            event = db.session.query(Event).filter_by(eventID=reg.eventID).with_for_update().first()
+            event_ref = event
+            was_registered = reg.attendanceStatus == "Registered"
+            old_waitlist_pos = reg.waitlistPosition
+
+            reg.attendanceStatus = "Cancelled"
+            reg.waitlistPosition = 0
+
+            if reg.ticket:
+                db.session.delete(reg.ticket)
+
+            if was_registered and event and event.status == "Published":
+                next_waitlisted = (
+                    EventRegistration.query.filter_by(eventID=event.eventID, attendanceStatus="Waitlisted")
+                    .order_by(EventRegistration.waitlistPosition.asc(), EventRegistration.registrationID.asc())
+                    .first()
+                )
+                if next_waitlisted:
+                    next_waitlisted.attendanceStatus = "Registered"
+                    next_waitlisted.waitlistPosition = 0
+                    promoted_ticket = DigitalTicket(
+                        registrationID=next_waitlisted.registrationID,
+                        qrCodePayload=DigitalTicket.generatePayload(event.eventID, next_waitlisted.userID),
+                        issuanceTimestamp=datetime.now(),
+                        isUsed=False,
+                    )
+                    db.session.add(promoted_ticket)
+                    promoted_user = next_waitlisted.user
+
+                    Notification.create_notification(
+                        user_id=next_waitlisted.userID,
+                        title=f"Spot Confirmed: {event.title}",
+                        message=(
+                            f"A seat opened up and you were promoted from the waitlist for '{event.title}' "
+                            f"on {event.eventDate} ({event.timeSlot}). Your digital QR ticket is now ready."
+                        ),
+                        notif_type="Waitlist",
+                        commit=False,
+                    )
+
+                    remaining_waitlist = EventRegistration.query.filter_by(
+                        eventID=event.eventID, attendanceStatus="Waitlisted"
+                    ).all()
+                    for item in remaining_waitlist:
+                        if item.waitlistPosition > 1:
+                            item.waitlistPosition -= 1
+                else:
+                    event.incrementSeats()
+
+            elif old_waitlist_pos > 0 and event:
+                remaining_waitlist = EventRegistration.query.filter_by(
+                    eventID=event.eventID, attendanceStatus="Waitlisted"
+                ).all()
+                for item in remaining_waitlist:
+                    if item.waitlistPosition > old_waitlist_pos:
+                        item.waitlistPosition -= 1
+
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            flash("Failed to cancel registration.", "danger")
+            return redirect(url_for("registration.my_tickets"))
+
+    if promoted_user and promoted_ticket and event_ref:
+        send_waitlist_promotion_email(promoted_user, event_ref, promoted_ticket)
+
+    flash("Your registration has been cancelled.", "info")
+    return redirect(url_for("registration.my_tickets"))
+
+
+@registration_bp.route("/my-tickets")
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def my_tickets():
+    """FR-07: Student Digital Ticket Wallet & Registration Status."""
+    registrations = (
+        EventRegistration.query.filter_by(userID=session["user_id"])
+        .filter(EventRegistration.attendanceStatus != "Cancelled")
+        .order_by(EventRegistration.registrationDate.desc())
+        .all()
+    )
+    return render_template("tickets/my_tickets.html", registrations=registrations)
+==================== FILE: src/controllers/support_routes.py ====================
+from flask import Blueprint, render_template, request
+from models.faq import FAQ
+
+support_bp = Blueprint("support", __name__)
+
+
+@support_bp.route("/faq")
+def faq_page():
+    """FR-18: Public interactive Help & FAQ page with instant client-side search."""
+    FAQ.seed_defaults_if_empty()
+    faqs = FAQ.get_all_ordered()
+    categories = FAQ.get_categories()
+    initial_query = request.args.get("q", "").strip()
+    return render_template(
+        "support/faq.html",
+        faqs=faqs,
+        categories=categories,
+        initial_query=initial_query,
+    )
+
+
+@support_bp.app_errorhandler(404)
+def not_found_error(error):
+    return render_template("errors/404.html"), 404
+
+
+@support_bp.app_errorhandler(500)
+def internal_error(error):
+    return render_template("errors/500.html"), 500
+==================== FILE: src/services/__init__.py ====================
+
+==================== FILE: src/services/email_service.py ====================
+import io
+from flask import current_app
+from flask_mail import Mail, Message
+
+
+def _get_mail_extension():
+    mail = current_app.extensions.get("mail")
+    if mail is not None:
+        return mail
+    if current_app.config.get("MAIL_SERVER") or current_app.config.get("MAIL_SUPPRESS_SEND") or current_app.testing:
+        Mail(current_app)
+        return current_app.extensions.get("mail")
+    return None
+
+
+def _generate_qr_png_bytes(payload: str):
+    """Generate PNG bytes for a QR code ticket attachment if qrcode/PIL is installed."""
+    try:
+        import qrcode
+        img = qrcode.make(payload)
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+        return buffer.getvalue()
+    except Exception:
+        return None
+
+
+def send_email(to_email: str, subject: str, body: str, qr_payload: str = None) -> bool:
+    """Send an email via Flask-Mail with safe fallback logging if SMTP is unavailable."""
+    if not to_email:
+        return False
+
+    mail = _get_mail_extension()
+    if mail is None:
+        current_app.logger.info(
+            "Email skipped (MAIL_SERVER not configured) | to=%s | subject=%s",
+            to_email,
+            subject,
+        )
+        return False
+
+    sender = current_app.config.get("MAIL_DEFAULT_SENDER") or (
+        "Campus Event & Club Hub",
+        "noreply@zewailcity.edu.eg",
+    )
+
+    try:
+        msg = Message(
+            subject=subject,
+            recipients=[to_email],
+            body=body,
+            sender=sender,
+        )
+        if qr_payload:
+            png_bytes = _generate_qr_png_bytes(qr_payload)
+            if png_bytes:
+                msg.attach("ticket_qr.png", "image/png", png_bytes)
+        mail.send(msg)
+        return True
+    except Exception as exc:
+        current_app.logger.warning("Failed to send email to %s: %s", to_email, exc)
+        return False
+
+
+def send_ticket_confirmation_email(user, event, ticket) -> bool:
+    """FR-07 & FR-08: Send digital QR ticket confirmation email."""
+    subject = f"Ticket Confirmed: {event.title}"
+    body = (
+        f"Hello {user.fullName},\n\n"
+        f"Your registration for '{event.title}' is confirmed!\n\n"
+        f"Date: {event.eventDate}\n"
+        f"Time: {event.timeSlot}\n"
+        f"Venue: {event.venueLocation}\n"
+        f"QR Ticket Code: {ticket.qrCodePayload}\n\n"
+        f"Present this QR code (attached or in 'My Tickets') at the event entrance.\n\n"
+        f"Campus Event & Club Hub"
+    )
+    return send_email(user.universityEmail, subject, body, qr_payload=ticket.qrCodePayload)
+
+
+def send_waitlist_promotion_email(user, event, ticket) -> bool:
+    """FR-06 & FR-08: Notify student promoted from waitlist (FIFO) with their new QR ticket."""
+    subject = f"Waitlist Promotion: You're Confirmed for {event.title}!"
+    body = (
+        f"Hello {user.fullName},\n\n"
+        f"Good news! A spot opened up and you have been automatically promoted from the "
+        f"waitlist to a confirmed seat for '{event.title}'.\n\n"
+        f"Date: {event.eventDate}\n"
+        f"Time: {event.timeSlot}\n"
+        f"Venue: {event.venueLocation}\n"
+        f"QR Ticket Code: {ticket.qrCodePayload}\n\n"
+        f"Your digital QR ticket is attached and ready under 'My Tickets'.\n\n"
+        f"Campus Event & Club Hub"
+    )
+    return send_email(user.universityEmail, subject, body, qr_payload=ticket.qrCodePayload)
+
+
+def send_event_cancelled_email(user, event, reason: str) -> bool:
+    """FR-11: Notify registered/waitlisted student that an event has been cancelled."""
+    subject = f"Event Cancelled: {event.title}"
+    body = (
+        f"Hello {user.fullName},\n\n"
+        f"We regret to inform you that '{event.title}' scheduled for {event.eventDate} "
+        f"({event.timeSlot}) at {event.venueLocation} has been cancelled.\n\n"
+        f"Reason: {reason}\n\n"
+        f"Any associated digital tickets for this event have been invalidated.\n\n"
+        f"Campus Event & Club Hub"
+    )
+    return send_email(user.universityEmail, subject, body)
+
+
+def send_membership_decision_email(user, club, decision: str) -> bool:
+    """FR-12 integration helper: notify student of club membership decision."""
+    subject = f"Club Membership {decision}: {club.clubName}"
+    body = (
+        f"Hello {user.fullName},\n\n"
+        f"Your membership application for '{club.clubName}' has been {decision.lower()}.\n\n"
+        f"Campus Event & Club Hub"
+    )
+    return send_email(user.universityEmail, subject, body)
+==================== FILE: src/services/qr_service.py ====================
+import base64
+import io
+import uuid
+
+
+def generate_qr_payload(event_id: int, user_id: int) -> str:
+    """Generate a unique, tamper-resistant QR payload string (FR-07)."""
+    token = uuid.uuid4().hex[:16].upper()
+    return f"ZCHUB-EVT{event_id}-USR{user_id}-{token}"
+
+
+def parse_qr_payload(payload: str):
+    """Parse payload format ZCHUB-EVT<event_id>-USR<user_id>-<token> if valid."""
+    if not payload or not isinstance(payload, str):
+        return None
+    parts = payload.strip().split("-")
+    if len(parts) != 4 or parts[0] != "ZCHUB":
+        return None
+    if not parts[1].startswith("EVT") or not parts[2].startswith("USR"):
+        return None
+    try:
+        return {
+            "event_id": int(parts[1][3:]),
+            "user_id": int(parts[2][3:]),
+            "token": parts[3],
+        }
+    except ValueError:
+        return None
+
+
+def generate_qr_data_uri(payload: str):
+    """Render a QR code PNG as a base64 data URI when qrcode/Pillow is available."""
+    try:
+        import qrcode
+
+        qr = qrcode.QRCode(version=1, box_size=6, border=2)
+        qr.add_data(payload)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/png;base64,{encoded}"
+    except Exception:
+        return None

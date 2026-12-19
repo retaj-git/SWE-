@@ -119,8 +119,10 @@ CREATE TABLE IF NOT EXISTS notifications (
     userID INT NOT NULL,
     title VARCHAR(150) NOT NULL,
     message TEXT NOT NULL,
+    notifType VARCHAR(30) NOT NULL DEFAULT 'General',
     isRead BOOLEAN NOT NULL DEFAULT FALSE,
     createdAt DATETIME NOT NULL,
+    INDEX idx_notifications_user (userID),
     CONSTRAINT fk_notifications_user FOREIGN KEY (userID) REFERENCES users(userID) ON DELETE CASCADE
 );
 
@@ -128,5 +130,7 @@ CREATE TABLE IF NOT EXISTS faqs (
     faqID INT AUTO_INCREMENT PRIMARY KEY,
     category VARCHAR(50) NOT NULL,
     question VARCHAR(255) NOT NULL,
-    answer TEXT NOT NULL
+    answer TEXT NOT NULL,
+    displayOrder INT NOT NULL DEFAULT 0,
+    INDEX idx_faqs_category (category)
 );

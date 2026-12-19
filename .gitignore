@@ -16,3 +16,9 @@ src/static/uploads/events/*
 !src/static/uploads/events/.gitkeep
 src/instance/private_receipts/*
 !src/instance/private_receipts/.gitkeep
+
+run_nfr01.sh
+tests/nfr/nfr01_events_only.jmx
+nfr01_events_only.jtl
+nfr01_events_report/
+apache-jmeter-5.6.3/apache-jmeter-5.6.3/

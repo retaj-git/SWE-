@@ -4,8 +4,8 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
     <div>
-        <h3 class="fw-bold mb-0">On-Site Attendance Terminal</h3>
-        <small class="text-muted">Scan attendee QR codes (FR-09) or log manual check-ins (FR-10)</small>
+        <h3 class="fw-bold mb-0">On-Site Attendance &amp; QR Scanner</h3>
+        <small class="text-muted">Scan attendee QR codes or use manual check-in for damaged/dead screens</small>
     </div>
     <div class="d-flex gap-3">
         <div class="bg-white border rounded px-3 py-2 text-center shadow-sm">
@@ -23,8 +23,8 @@
     <!-- Left Column: QR Scanner & Manual Check-In Tabs -->
     <div class="col-lg-6">
         <div class="card shadow-sm border-0">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center gap-2">
-                <span>Check-In Terminal</span>
+            <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span>Attendance Verification Terminal</span>
                 <select id="event-filter-select" class="form-select form-select-sm w-auto">
                     <option value="">All My Club Events</option>
                     {% for ev in events %}
@@ -34,32 +34,36 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="card-body">
-                <!-- Live Feedback Alert -->
-                <div id="scan-result-box" class="alert d-none" role="alert"></div>
 
-                <!-- Mode Tabs -->
-                <ul class="nav nav-tabs mb-3" id="attendanceTabs" role="tablist">
+            <div class="card-body">
+                <!-- Live Visual Feedback Alert (FR-09 / UC-02) -->
+                <div id="scan-result-box" class="alert d-none d-flex align-items-center gap-2" role="alert">
+                    <span id="scan-result-icon" class="fs-5 fw-bold"></span>
+                    <span id="scan-result-text"></span>
+                </div>
+
+                <!-- Mode Tabs: QR Scanner vs Manual Check-In (FR-10) -->
+                <ul class="nav nav-tabs mb-3" id="scannerTabs" role="tablist">
                     <li class="nav-item" role="presentation">
-                        <button class="nav-link active small fw-semibold" id="qr-tab" data-bs-toggle="tab"
-                                data-bs-target="#qr-panel" type="button" role="tab">
+                        <button class="nav-link active fw-semibold" id="qr-tab" data-bs-toggle="tab"
+                                data-bs-target="#qr-pane" type="button" role="tab">
                             QR Scanner
                         </button>
                     </li>
                     <li class="nav-item" role="presentation">
-                        <button class="nav-link small fw-semibold" id="manual-tab" data-bs-toggle="tab"
-                                data-bs-target="#manual-panel" type="button" role="tab">
+                        <button class="nav-link fw-semibold" id="manual-tab" data-bs-toggle="tab"
+                                data-bs-target="#manual-pane" type="button" role="tab">
                             Manual Check-In
                         </button>
                     </li>
                 </ul>
 
-                <div class="tab-content" id="attendanceTabsContent">
-                    <!-- Tab 1: QR Camera & Code Verification (FR-09) -->
-                    <div class="tab-pane fade show active" id="qr-panel" role="tabpanel">
-                        <div id="qr-reader" class="border rounded bg-light mb-3 overflow-hidden" style="min-height: 220px;"></div>
+                <div class="tab-content">
+                    <!-- Tab 1: Camera QR Scanner & Payload Input -->
+                    <div class="tab-pane fade show active" id="qr-pane" role="tabpanel">
+                        <div id="qr-reader" class="border rounded bg-light mb-3 overflow-hidden" style="min-height: 240px;"></div>
 
-                        <div class="d-flex gap-2 mb-3">
+                        <div class="d-flex gap-2 mb-4">
                             <button type="button" id="start-camera-btn" class="btn btn-success btn-sm fw-semibold">
                                 Start Camera Scanner
                             </button>
@@ -71,7 +75,7 @@
                         <hr>
 
                         <form id="manual-scan-form">
-                            <label class="form-label small fw-semibold">Manual Ticket Code Verification</label>
+                            <label class="form-label small fw-semibold">Verify Ticket Code Directly</label>
                             <div class="input-group input-group-sm">
                                 <input type="text" id="manual-qr-input" class="form-control"
                                        placeholder="Paste ticket code e.g. ZCHUB-EVT1-USR3-..." required>
@@ -80,20 +84,22 @@
                         </form>
                     </div>
 
-                    <!-- Tab 2: Manual Attendee Search & Check-In (FR-10) -->
-                    <div class="tab-pane fade" id="manual-panel" role="tabpanel">
-                        <form id="attendee-search-form" class="mb-3">
-                            <label class="form-label small fw-semibold">Search Student by ID, Name, or Email</label>
+                    <!-- Tab 2: Manual Attendance Logging by Student ID / Name / Email (FR-10) -->
+                    <div class="tab-pane fade" id="manual-pane" role="tabpanel">
+                        <form id="manual-search-form" class="mb-3">
+                            <label for="manual-search-input" class="form-label small fw-semibold">
+                                Search Registered Student (User ID, Full Name, or University Email)
+                            </label>
                             <div class="input-group input-group-sm">
-                                <input type="text" id="attendee-search-input" class="form-control"
+                                <input type="text" id="manual-search-input" class="form-control"
                                        placeholder="e.g. 3, Test Student, or student@zewailcity.edu.eg">
                                 <button type="submit" class="btn btn-dark">Search</button>
                             </div>
                         </form>
 
-                        <div class="table-responsive">
-                            <table class="table table-sm align-middle mb-0">
-                                <thead>
+                        <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
                                     <tr>
                                         <th>ID</th>
                                         <th>Student</th>
@@ -101,10 +107,10 @@
                                         <th class="text-end">Action</th>
                                     </tr>
                                 </thead>
-                                <tbody id="attendee-results-body">
+                                <tbody id="manual-results-body">
                                     <tr>
-                                        <td colspan="4" class="text-center text-muted py-3 small">
-                                            Search above to find registered students and mark attendance manually.
+                                        <td colspan="4" class="text-center text-muted py-4 small">
+                                            Click Search or switch to this tab to load registered attendees.
                                         </td>
                                     </tr>
                                 </tbody>
@@ -116,7 +122,7 @@
         </div>
     </div>
 
-    <!-- Right Column: Live Scan Log -->
+    <!-- Right Column: Live Scan & Check-In Log -->
     <div class="col-lg-6">
         <div class="card shadow-sm border-0">
             <div class="card-header bg-white fw-bold">Live Check-In Activity Log</div>
@@ -134,7 +140,7 @@
                         <tbody id="scan-log-body">
                             <tr id="empty-log-row">
                                 <td colspan="4" class="text-center text-muted py-4">
-                                    No check-ins recorded in this session yet.
+                                    No attendees checked in during this session yet.
                                 </td>
                             </tr>
                         </tbody>
