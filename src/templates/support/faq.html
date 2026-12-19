@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Help & FAQ - Campus Event & Club Hub{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-9">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+            <div>
+                <h3 class="fw-bold mb-0">Help Center & Frequently Asked Questions</h3>
+                <small class="text-muted">Quick answers for events, QR tickets, waitlists, clubs, and leader tools</small>
+            </div>
+            {% if not session.get('user_id') %}
+                <a href="{{ url_for('auth.login') }}" class="btn btn-outline-dark btn-sm">&larr; Back to Login</a>
+            {% endif %}
+        </div>
+
+        <div class="card shadow-sm border-0 mb-4">
+            <div class="card-body">
+                <div class="input-group mb-3">
+                    <span class="input-group-text bg-white">Search</span>
+                    <input type="text" id="faqSearchInput" class="form-control"
+                           placeholder='Type keywords, e.g. "How to cancel ticket"...'
+                           value="{{ initial_query }}">
+                    <button type="button" id="faqClearBtn" class="btn btn-outline-secondary">Clear</button>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2" id="faqCategoryPills">
+                    <button type="button" class="btn btn-sm btn-dark active" data-category="All">All</button>
+                    {% for cat in categories %}
+                        <button type="button" class="btn btn-sm btn-outline-dark" data-category="{{ cat }}">{{ cat }}</button>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion shadow-sm" id="faqAccordion">
+            {% for item in faqs %}
+            <div class="accordion-item faq-item"
+                 data-category="{{ item.category }}"
+                 data-search="{{ (item.category ~ ' ' ~ item.question ~ ' ' ~ item.answer)|lower }}">
+                <h2 class="accordion-header" id="faqHeading{{ item.faqID }}">
+                    <button class="accordion-button collapsed fw-semibold" type="button"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#faqCollapse{{ item.faqID }}"
+                            aria-expanded="false"
+                            aria-controls="faqCollapse{{ item.faqID }}">
+                        <span class="badge bg-info text-dark me-2">{{ item.category }}</span>
+                        <span>{{ item.question }}</span>
+                    </button>
+                </h2>
+                <div id="faqCollapse{{ item.faqID }}"
+                     class="accordion-collapse collapse"
+                     aria-labelledby="faqHeading{{ item.faqID }}">
+                    <div class="accordion-body text-secondary" style="white-space: pre-line;">{{ item.answer }}</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div id="faqNoResults" class="alert alert-secondary text-center mt-3 d-none">
+            No FAQ entries matched your search. Try shorter keywords like <strong>cancel</strong>, <strong>waitlist</strong>, or <strong>club</strong>.
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/faq.js') }}"></script>
+{% endblock %}
