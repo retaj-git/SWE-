@@ -35,12 +35,13 @@
                         <li class="nav-item"><a class="nav-link" href="{{ url_for('finance.audit_expenses') }}">Audit Expenses</a></li>
                     {% endif %}
                 </ul>
-                <ul class="navbar-nav">
+                <ul class="navbar-nav align-items-lg-center">
+                    <li class="nav-item"><a class="nav-link" href="{{ url_for('support.faq_page') }}">FAQ</a></li>
                     {% if session.get('user_id') %}
                         <li class="nav-item"><a class="nav-link" href="{{ url_for('auth.profile') }}">Profile</a></li>
                         <li class="nav-item"><a class="nav-link text-warning" href="{{ url_for('auth.logout') }}">Logout</a></li>
                     {% else %}
-                        <li class="nav-item"><a class="btn btn-outline-light btn-sm" href="{{ url_for('auth.login') }}">Login</a></li>
+                        <li class="nav-item ms-lg-2"><a class="btn btn-outline-light btn-sm" href="{{ url_for('auth.login') }}">Login</a></li>
                     {% endif %}
                 </ul>
             </div>

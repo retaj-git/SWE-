@@ -6,7 +6,16 @@
     <a href="{{ url_for('events.events_feed') }}" class="btn btn-outline-secondary btn-sm">&larr; Back to Events</a>
 </div>
 
-<div class="card shadow-sm border-0 overflow-hidden">
+{% if event.status == 'Cancelled' %}
+<div class="alert alert-danger border-0 shadow-sm mb-3">
+    <h6 class="fw-bold mb-1">This Event Has Been Cancelled</h6>
+    <p class="mb-0 small">
+        <strong>Reason:</strong> {{ event.cancellationReason or 'No reason specified.' }}
+    </p>
+</div>
+{% endif %}
+
+<div class="card shadow-sm border-0 overflow-hidden mb-4">
     {% if event.posterImagePath %}
         <img src="{{ url_for('static', filename=event.posterImagePath) }}"
              class="w-100 object-fit-cover" style="max-height: 300px;" alt="{{ event.title }}">
@@ -16,14 +25,24 @@
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
             <div>
                 <span class="badge bg-primary mb-2">{{ event.category }}</span>
-                <span class="badge bg-{{ 'success' if event.status == 'Published' else 'secondary' }} mb-2">{{ event.status }}</span>
+                <span class="badge bg-{{ 'success' if event.status == 'Published' else ('danger' if event.status == 'Cancelled' else 'secondary') }} mb-2">{{ event.status }}</span>
                 <h2 class="fw-bold mb-1">{{ event.title }}</h2>
                 <p class="text-muted mb-0">Hosted by <strong>{{ event.club.clubName }}</strong></p>
             </div>
             <div class="text-md-end">
-                <div class="fs-5 fw-bold {% if event.availableSeats > 0 %}text-success{% else %}text-danger{% endif %}">
-                    {{ event.availableSeats }} / {{ event.maxCapacity }} Seats Available
-                </div>
+                {% if event.status == 'Cancelled' %}
+                    <div class="fs-5 fw-bold text-danger">Cancelled</div>
+                {% else %}
+                    <div class="fs-5 fw-bold {% if event.availableSeats > 0 %}text-success{% else %}text-danger{% endif %}">
+                        {{ event.availableSeats }} / {{ event.maxCapacity }} Seats Available
+                    </div>
+                {% endif %}
+                {% if feedback_summary.total_reviews > 0 %}
+                    <div class="small text-warning fw-semibold mt-1">
+                        ★ {{ "%.1f"|format(feedback_summary.average_rating) }} / 5.0
+                        <span class="text-muted">({{ feedback_summary.total_reviews }} review{{ 's' if feedback_summary.total_reviews != 1 else '' }})</span>
+                    </div>
+                {% endif %}
             </div>
         </div>
 
@@ -35,17 +54,24 @@
                 <p class="text-secondary" style="white-space: pre-line;">{{ event.description }}</p>
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-4 d-flex flex-column gap-3">
                 <div class="card bg-light border-0">
                     <div class="card-body">
-                        <h6 class="fw-bold mb-3">Event Schedule & Venue</h6>
+                        <h6 class="fw-bold mb-3">Event Schedule &amp; Venue</h6>
                         <p class="mb-2 small"><strong>Date:</strong> {{ event.eventDate }}</p>
                         <p class="mb-2 small"><strong>Time Slot:</strong> {{ event.timeSlot }}</p>
                         <p class="mb-3 small"><strong>Location:</strong> {{ event.venueLocation }}</p>
 
-                        <!-- Registration Action Hook (FR-06 & FR-07) -->
                         {% if session.get('role') == 'Student' %}
-                            {% if user_registration %}
+                            {% if event.status == 'Cancelled' %}
+                                <div class="alert alert-secondary py-2 small mb-0">
+                                    Registration is closed because this event was cancelled.
+                                </div>
+                            {% elif event.status == 'Completed' and not user_registration %}
+                                <div class="alert alert-secondary py-2 small mb-0">
+                                    This event has already concluded.
+                                </div>
+                            {% elif user_registration %}
                                 <div class="alert alert-success py-2 small mb-2">
                                     Status: <strong>{{ user_registration.attendanceStatus }}</strong>
                                     {% if user_registration.attendanceStatus == 'Waitlisted' %}
@@ -73,8 +99,110 @@
                         {% endif %}
                     </div>
                 </div>
+
+                {% if can_cancel_event or can_mark_complete %}
+                <div class="card border-secondary-subtle bg-light">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h6 class="fw-bold mb-1">Organizer Controls</h6>
+                        {% if can_mark_complete %}
+                        <form method="POST" action="{{ url_for('attendance.complete_event', event_id=event.eventID) }}">
+                            <button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-semibold">
+                                Mark Event Completed &amp; Request Feedback
+                            </button>
+                        </form>
+                        {% endif %}
+                        {% if can_cancel_event %}
+                        <button type="button" class="btn btn-danger btn-sm w-100 fw-semibold"
+                                data-bs-toggle="modal" data-bs-target="#cancelEventModal">
+                            Cancel Event
+                        </button>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>
 </div>
+
+<!-- FR-20: Post-Event Feedback & Ratings Section -->
+<div id="feedback-section" class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h5 class="fw-bold mb-0">Event Ratings &amp; Attendee Feedback</h5>
+            <small class="text-muted">
+                {% if feedback_summary.total_reviews > 0 %}
+                    Average Rating: <strong>{{ "%.2f"|format(feedback_summary.average_rating) }} / 5.0</strong>
+                    based on {{ feedback_summary.total_reviews }} verified attendee review{{ 's' if feedback_summary.total_reviews != 1 else '' }}
+                {% else %}
+                    No verified attendee reviews submitted yet.
+                {% endif %}
+            </small>
+        </div>
+
+        {% if can_submit_feedback %}
+            <button type="button" class="btn btn-warning btn-sm fw-semibold"
+                    data-bs-toggle="modal" data-bs-target="#feedbackModal">
+                Leave Rating &amp; Feedback
+            </button>
+        {% elif user_feedback %}
+            <span class="badge bg-success">You rated this event {{ user_feedback.rating }} / 5 ★</span>
+        {% endif %}
+    </div>
+
+    <div class="card-body">
+        {% if feedbacks %}
+            <div class="list-group list-group-flush">
+                {% for fb in feedbacks %}
+                <div class="list-group-item px-0">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="fw-semibold">{{ fb.user.fullName if fb.user else 'Verified Attendee' }}</span>
+                        <span class="badge bg-warning text-dark">{{ fb.rating }} / 5 ★</span>
+                    </div>
+                    {% if fb.comment %}
+                        <p class="small text-secondary mb-1 mt-1">{{ fb.comment }}</p>
+                    {% endif %}
+                    <small class="text-muted">{{ fb.submittedAt.strftime('%Y-%m-%d %H:%M') }}</small>
+                </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-muted small mb-0">
+                Verified attendees (checked in as Present) can submit a 1–5 star rating and review once the event concludes.
+            </p>
+        {% endif %}
+    </div>
+</div>
+
+{% if can_submit_feedback %}
+    {% include "events/feedback_modal.html" %}
+{% endif %}
+
+{% if can_cancel_event %}
+<div class="modal fade" id="cancelEventModal" tabindex="-1" aria-labelledby="cancelEventModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <form method="POST" action="{{ url_for('events.cancel_event', event_id=event.eventID) }}">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold" id="cancelEventModalLabel">Confirm Event Cancellation</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small mb-2">
+                        Are you sure you want to cancel <strong>{{ event.title }}</strong>?
+                        All attendees will receive an in-app notification and email with the reason below.
+                    </p>
+                    <label for="cancellation_reason" class="form-label small fw-semibold">Cancellation Reason</label>
+                    <textarea id="cancellation_reason" name="cancellation_reason" rows="3" maxlength="500"
+                              class="form-control" placeholder="e.g., Venue maintenance issue, speaker rescheduled..." required></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Keep Event</button>
+                    <button type="submit" class="btn btn-danger btn-sm fw-semibold">Confirm Cancellation</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}

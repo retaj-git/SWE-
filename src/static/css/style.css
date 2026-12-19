@@ -1,0 +1,28 @@
+body {
+    min-height: 100vh;
+}
+
+.card {
+    border-radius: 0.65rem;
+}
+
+.chart-box {
+    position: relative;
+    height: 250px;
+    width: 100%;
+}
+
+.navbar-brand {
+    letter-spacing: 0.2px;
+}
+
+@media (max-width: 576px) {
+    .chart-box {
+        height: 220px;
+    }
+}
+.chart-box {
+    position: relative;
+    height: 280px;
+    width: 100%;
+}

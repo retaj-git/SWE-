@@ -1,6 +1,10 @@
-import uuid
+import threading
 from datetime import datetime
 from extensions import db
+from services.qr_service import generate_qr_payload
+
+# Process-level mutex paired with DB atomic seat updates (guarantees zero overbooking on both SQLite & MySQL)
+REGISTRATION_LOCK = threading.Lock()
 
 
 class EventRegistration(db.Model):
@@ -21,6 +25,10 @@ class EventRegistration(db.Model):
         uselist=False,
         cascade="all, delete-orphan",
     )
+
+    @classmethod
+    def findByID(cls, registration_id: int):
+        return db.session.get(cls, registration_id)
 
     def save(self) -> None:
         db.session.add(self)
@@ -47,15 +55,21 @@ class DigitalTicket(db.Model):
     @staticmethod
     def generatePayload(event_id: int, user_id: int) -> str:
         """Generate a unique, tamper-resistant QR payload string (FR-07)."""
-        token = uuid.uuid4().hex[:16].upper()
-        return f"ZCHUB-EVT{event_id}-USR{user_id}-{token}"
+        return generate_qr_payload(event_id, user_id)
 
     @classmethod
     def validateQRPayload(cls, payload: str):
-        """Find a DigitalTicket matching the scanned QR payload (FR-09)."""
+        """Find a valid DigitalTicket matching the scanned QR payload (FR-09, FR-11)."""
         if not payload or not payload.strip():
             return None
-        return cls.query.filter_by(qrCodePayload=payload.strip()).first()
+        ticket = cls.query.filter_by(qrCodePayload=payload.strip()).first()
+        if not ticket or not ticket.registration:
+            return None
+        if ticket.registration.attendanceStatus == "Cancelled":
+            return None
+        if ticket.registration.event and ticket.registration.event.status == "Cancelled":
+            return None
+        return ticket
 
     def markTicketUsed(self) -> None:
         """Mark the ticket as used and update attendee status to Present (FR-09)."""

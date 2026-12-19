@@ -1,0 +1,37 @@
+<!-- FR-20: Post-Event Feedback & Rating Modal -->
+<div class="modal fade" id="feedbackModal" tabindex="-1" aria-labelledby="feedbackModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <form method="POST" action="{{ url_for('attendance.submit_feedback', event_id=event.eventID) }}">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title fw-bold" id="feedbackModalLabel">Rate &amp; Review: {{ event.title }}</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Your Rating (1 to 5 Stars)</label>
+                        <div class="d-flex gap-2 flex-wrap">
+                            {% for star in [5, 4, 3, 2, 1] %}
+                            <input type="radio" class="btn-check" name="rating" id="rating-{{ star }}"
+                                   value="{{ star }}" {% if star == 5 %}checked{% endif %} required>
+                            <label class="btn btn-outline-warning btn-sm fw-semibold text-dark" for="rating-{{ star }}">
+                                {{ star }} ★
+                            </label>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
+                        <label for="feedback-comment" class="form-label fw-semibold">Comments (Optional)</label>
+                        <textarea id="feedback-comment" name="comment" class="form-control" rows="4" maxlength="1000"
+                                  placeholder="What did you like about this event? Any suggestions for the club?"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm fw-semibold">Submit Feedback</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

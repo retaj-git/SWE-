@@ -3,6 +3,7 @@ import uuid
 from datetime import date, time, timedelta
 from flask import (
     Blueprint,
+    abort,
     current_app,
     flash,
     redirect,
@@ -14,7 +15,10 @@ from flask import (
 from extensions import db
 from models.user_club import User, StudentClub
 from models.event import Event
+from models.feedback import EventFeedback
+from models.notification import Notification
 from controllers.auth_routes import verify_role_access
+from services.email_service import send_event_cancelled_email
 
 event_bp = Blueprint("events", __name__)
 
@@ -40,7 +44,6 @@ def _save_poster(file_obj):
 
 
 def _get_student_registrations(user_id: int):
-    """Safely fetch registrations if Shrouk's EventRegistration model is implemented."""
     try:
         from models.registration_ticket import EventRegistration
         return (
@@ -53,7 +56,6 @@ def _get_student_registrations(user_id: int):
 
 
 def _get_user_event_registration(user_id: int, event_id: int):
-    """Safely check if the current student is already registered for an event."""
     try:
         from models.registration_ticket import EventRegistration
         return (
@@ -65,48 +67,37 @@ def _get_user_event_registration(user_id: int, event_id: int):
         return None
 
 
+def _get_club_announcements(club_ids: list):
+    if not club_ids:
+        return []
+    try:
+        from models.membership import ClubAnnouncement
+        return ClubAnnouncement.get_for_clubs(club_ids)[:6]
+    except Exception:
+        return []
+
+
 @event_bp.route("/events")
 @verify_role_access("Student", "ClubLeader", "SystemAdmin")
 def events_feed():
-    """FR-05: Event Browsing, Search & Filtering."""
-    query = Event.query.filter_by(status="Published")
-
+    """FR-05 & NFR-01: Event Browsing, Search & Filtering with eager-loaded clubs."""
     search = request.args.get("q", "").strip()
     category = request.args.get("category", "").strip()
     club_id = request.args.get("club_id", "").strip()
     date_filter = request.args.get("date_filter", "upcoming").strip()
 
-    if search:
-        pattern = f"%{search}%"
-        query = query.filter(
-            db.or_(
-                Event.title.ilike(pattern),
-                Event.description.ilike(pattern),
-                Event.venueLocation.ilike(pattern),
-            )
-        )
-
-    if category:
-        query = query.filter(Event.category == category)
-
-    if club_id.isdigit():
-        query = query.filter(Event.clubID == int(club_id))
-
     today = date.today()
-    if date_filter == "upcoming":
-        query = query.filter(Event.eventDate >= today)
-    elif date_filter == "this_week":
-        week_end = today + timedelta(days=7)
-        query = query.filter(Event.eventDate.between(today, week_end))
-    elif date_filter == "past":
-        query = query.filter(Event.eventDate < today)
+    week_end = today + timedelta(days=7)
 
-    events = query.order_by(Event.eventDate.asc(), Event.timeSlot.asc()).all()
-    clubs = (
-        StudentClub.query.filter_by(approvalStatus="Approved")
-        .order_by(StudentClub.clubName.asc())
-        .all()
+    events = Event.get_published_events(
+        search=search,
+        category=category,
+        club_id=club_id,
+        date_filter=date_filter,
+        today=today,
+        week_end=week_end,
     )
+    clubs = StudentClub.getApprovedClubs()
 
     filters = {
         "q": search,
@@ -211,7 +202,6 @@ def create_event():
 
         time_slot = f"{start_t.strftime('%H:%M')} - {end_t.strftime('%H:%M')}"
 
-        # FR-04: Venue double-booking conflict check
         if Event.isVenueBooked(venue, event_date, time_slot):
             flash(
                 f"Venue Conflict: '{venue}' is already booked on {event_date} during {time_slot}.",
@@ -264,24 +254,125 @@ def create_event():
 @event_bp.route("/events/<int:event_id>")
 @verify_role_access("Student", "ClubLeader", "SystemAdmin")
 def event_details(event_id):
-    """Display full details of a single campus event (with hook for Shrouk's Registration button)."""
-    event = Event.query.get_or_404(event_id)
-    user_registration = _get_user_event_registration(session["user_id"], event.eventID)
+    """Display full details of a single campus event with registration, cancellation & FR-20 feedback hooks."""
+    event = Event.findByID(event_id)
+    if not event:
+        abort(404)
+
+    user_id = session["user_id"]
+    role = session.get("role")
+    user_registration = _get_user_event_registration(user_id, event.eventID)
     registration_endpoint_ready = "registration.register_event" in current_app.view_functions
+
+    is_organizer = role == "SystemAdmin" or (role == "ClubLeader" and event.club.leaderID == user_id)
+    can_cancel_event = event.status == "Published" and is_organizer
+    can_mark_complete = event.status == "Published" and is_organizer
+
+    feedback_summary = EventFeedback.get_event_summary(event.eventID)
+    feedbacks = EventFeedback.get_for_event(event.eventID)
+    user_feedback = EventFeedback.find_by_event_and_user(event.eventID, user_id)
+    event_concluded = event.status == "Completed" or event.eventDate <= date.today()
+    can_submit_feedback = bool(
+        user_registration
+        and user_registration.attendanceStatus == "Present"
+        and user_feedback is None
+        and event.status != "Cancelled"
+        and event_concluded
+    )
 
     return render_template(
         "events/event_details.html",
         event=event,
         user_registration=user_registration,
         registration_endpoint_ready=registration_endpoint_ready,
+        can_cancel_event=can_cancel_event,
+        can_mark_complete=can_mark_complete,
+        is_organizer=is_organizer,
+        feedback_summary=feedback_summary,
+        feedbacks=feedbacks,
+        user_feedback=user_feedback,
+        can_submit_feedback=can_submit_feedback,
     )
+
+
+@event_bp.route("/events/<int:event_id>/cancel", methods=["POST"])
+@verify_role_access("ClubLeader", "SystemAdmin")
+def cancel_event(event_id):
+    """FR-11: Cancel event, invalidate all tickets, and notify registered/waitlisted attendees."""
+    event = Event.findByID(event_id)
+    if not event:
+        abort(404)
+
+    role = session.get("role")
+    if role == "ClubLeader" and event.club.leaderID != session["user_id"]:
+        abort(403)
+
+    if event.status == "Cancelled":
+        flash("This event has already been cancelled.", "info")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    reason = request.form.get("cancellation_reason", "").strip()
+    if not reason:
+        flash("Please provide a cancellation reason before cancelling the event.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+    if len(reason) > 500:
+        flash("Cancellation reason cannot exceed 500 characters.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    affected_users = []
+    try:
+        from models.registration_ticket import EventRegistration
+
+        locked_event = db.session.query(Event).filter_by(eventID=event.eventID).with_for_update().first()
+        locked_event.markCancelled(reason, commit=False)
+
+        active_regs = (
+            EventRegistration.query.filter_by(eventID=locked_event.eventID)
+            .filter(EventRegistration.attendanceStatus.in_(["Registered", "Waitlisted"]))
+            .all()
+        )
+
+        for reg in active_regs:
+            if reg.user:
+                affected_users.append(reg.user)
+            reg.attendanceStatus = "Cancelled"
+            reg.waitlistPosition = 0
+            if reg.ticket:
+                db.session.delete(reg.ticket)
+            Notification.create_notification(
+                user_id=reg.userID,
+                title=f"Event Cancelled: {locked_event.title}",
+                message=(
+                    f"'{locked_event.title}' scheduled on {locked_event.eventDate} "
+                    f"({locked_event.timeSlot}) was cancelled. Reason: {reason}"
+                ),
+                notif_type="Cancellation",
+                commit=False,
+            )
+
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        flash("Failed to cancel the event. Please try again.", "danger")
+        return redirect(url_for("events.event_details", event_id=event.eventID))
+
+    for attendee in affected_users:
+        send_event_cancelled_email(attendee, event, reason)
+
+    flash(
+        f"Event '{event.title}' has been cancelled. {len(affected_users)} attendee(s) were notified.",
+        "warning",
+    )
+    return redirect(url_for("events.event_details", event_id=event.eventID))
 
 
 @event_bp.route("/dashboard")
 @verify_role_access("Student", "ClubLeader", "SystemAdmin")
 def student_dashboard():
-    """FR-17: Personalized Student Dashboard."""
-    user = User.query.get_or_404(session["user_id"])
+    """FR-17 & FR-20: Personalized Student Dashboard with notifications, club announcements & feedback prompts."""
+    user = User.findByID(session["user_id"])
+    if not user:
+        abort(404)
     today = date.today()
 
     all_regs = _get_student_registrations(user.userID)
@@ -294,7 +385,17 @@ def student_dashboard():
     ]
     upcoming_registrations.sort(key=lambda r: (r.event.eventDate, r.event.timeSlot))
 
-    # Upcoming events hosted by clubs the student is affiliated with
+    # FR-20: Attended & concluded events not yet rated by this student
+    attended_events_to_rate = [
+        reg.event
+        for reg in all_regs
+        if getattr(reg, "event", None)
+        and reg.attendanceStatus == "Present"
+        and reg.event.status != "Cancelled"
+        and (reg.event.status == "Completed" or reg.event.eventDate <= today)
+        and EventFeedback.find_by_event_and_user(reg.event.eventID, user.userID) is None
+    ]
+
     affiliated_club_ids = [club.clubID for club in user.affiliated_clubs]
     club_upcoming_events = []
     if affiliated_club_ids:
@@ -309,13 +410,40 @@ def student_dashboard():
             .all()
         )
 
+    club_announcements = _get_club_announcements(affiliated_club_ids)
+    notifications = Notification.get_for_user(user.userID, limit=10)
+    unread_count = Notification.count_unread(user.userID)
     tickets_endpoint_ready = "registration.my_tickets" in current_app.view_functions
 
     return render_template(
         "events/dashboard.html",
         user=user,
         upcoming_registrations=upcoming_registrations,
+        attended_events_to_rate=attended_events_to_rate,
         affiliated_clubs=user.affiliated_clubs,
         club_upcoming_events=club_upcoming_events,
+        club_announcements=club_announcements,
+        notifications=notifications,
+        unread_count=unread_count,
         tickets_endpoint_ready=tickets_endpoint_ready,
     )
+
+
+@event_bp.route("/notifications/<int:notification_id>/read", methods=["POST"])
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def mark_notification_read(notification_id):
+    notif = Notification.findByID(notification_id)
+    if not notif:
+        abort(404)
+    if notif.userID != session["user_id"]:
+        abort(403)
+    notif.mark_as_read()
+    return redirect(url_for("events.student_dashboard"))
+
+
+@event_bp.route("/notifications/read-all", methods=["POST"])
+@verify_role_access("Student", "ClubLeader", "SystemAdmin")
+def mark_all_notifications_read():
+    Notification.mark_all_read(session["user_id"])
+    flash("All notifications marked as read.", "info")
+    return redirect(url_for("events.student_dashboard"))

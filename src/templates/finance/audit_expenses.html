@@ -1,13 +1,130 @@
 {% extends "base.html" %}
-{% block title %}Financial Auditing & Budgets{% endblock %}
+{% block title %}Financial Auditing, Budgets &amp; Analytics{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
     <div>
-        <h3 class="fw-bold mb-0">Financial Auditing & Budget Allocation</h3>
-        <small class="text-muted">Allocate semester funds to approved clubs and audit submitted expense receipts</small>
+        <h3 class="fw-bold mb-0">Financial Auditing, Budgets &amp; Analytics</h3>
+        <small class="text-muted">Allocate semester funds, audit protected receipts, and analyze campus-wide spending</small>
     </div>
-    <span class="badge bg-warning text-dark fs-6">{{ pending_count }} Pending Audit</span>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <a href="{{ url_for('finance.export_financial_report', semester=selected_semester, club_id=selected_club_id or '', status=status_filter) }}"
+           class="btn btn-outline-success btn-sm fw-semibold">
+            Export CSV Report
+        </a>
+        <span class="badge bg-warning text-dark fs-6">{{ pending_count }} Pending Audit</span>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<form method="GET" action="{{ url_for('finance.audit_expenses') }}" class="card shadow-sm border-0 mb-4">
+    <div class="card-body row g-2 align-items-end">
+        <input type="hidden" name="status" value="{{ status_filter }}">
+        <div class="col-md-5">
+            <label class="form-label small fw-semibold mb-1">Filter by Club</label>
+            <select name="club_id" class="form-select form-select-sm">
+                <option value="">All Approved Clubs</option>
+                {% for club in approved_clubs %}
+                    <option value="{{ club.clubID }}" {% if selected_club_id == club.clubID %}selected{% endif %}>
+                        {{ club.clubName }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label class="form-label small fw-semibold mb-1">Filter by Semester</label>
+            <select name="semester" class="form-select form-select-sm">
+                <option value="All" {% if selected_semester == 'All' %}selected{% endif %}>All Semesters</option>
+                {% for sem in semesters %}
+                    <option value="{{ sem }}" {% if selected_semester == sem %}selected{% endif %}>{{ sem }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-grid">
+            <button type="submit" class="btn btn-dark btn-sm">Apply Filters</button>
+        </div>
+    </div>
+</form>
+
+<!-- System-Wide Financial KPI Strip -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="small text-muted">Total Allocated</div>
+                <div class="fs-5 fw-bold">{{ "%.2f"|format(financial_summary.total_allocated) }} EGP</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="small text-muted">Total Approved Spend</div>
+                <div class="fs-5 fw-bold text-danger">{{ "%.2f"|format(financial_summary.total_spent) }} EGP</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="small text-muted">Total Pending Audit</div>
+                <div class="fs-5 fw-bold text-warning">{{ "%.2f"|format(financial_summary.total_pending) }} EGP</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-body">
+                <div class="small text-muted">Total Remaining</div>
+                <div class="fs-5 fw-bold text-success">{{ "%.2f"|format(financial_summary.total_remaining) }} EGP</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Analytics Charts Row (FR-16) -->
+<div id="finance-analytics-root"
+     data-analytics-url="{{ url_for('finance.finance_analytics_api', semester=selected_semester, club_id=selected_club_id or '') }}"
+     class="row g-4 mb-4">
+    <div class="col-lg-4">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-bold">Approved Spend by Category</div>
+            <div class="card-body">
+                <div class="chart-box">
+                    <canvas id="categorySpendingChart"></canvas>
+                </div>
+                <p id="categoryChartEmpty" class="text-muted small text-center py-4 mb-0 d-none">
+                    No approved spending data yet.
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-bold">Club Budget Utilization</div>
+            <div class="card-body">
+                <div class="chart-box">
+                    <canvas id="budgetComparisonChart"></canvas>
+                </div>
+                <p id="budgetChartEmpty" class="text-muted small text-center py-4 mb-0 d-none">
+                    No budgets allocated yet.
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-3">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white fw-bold">Audit Status Distribution</div>
+            <div class="card-body">
+                <div class="chart-box">
+                    <canvas id="expenseStatusChart"></canvas>
+                </div>
+                <p id="statusChartEmpty" class="text-muted small text-center py-4 mb-0 d-none">
+                    No expense requests recorded.
+                </p>
+            </div>
+        </div>
+    </div>
 </div>
 
 <div class="row g-4 mb-4">
@@ -58,6 +175,7 @@
                                 <th>Club</th>
                                 <th>Semester</th>
                                 <th>Allocated</th>
+                                <th>Spent</th>
                                 <th>Remaining</th>
                             </tr>
                         </thead>
@@ -67,6 +185,7 @@
                                 <td class="fw-semibold">{{ b.club.clubName }}</td>
                                 <td><span class="badge bg-light text-dark border">{{ b.academicSemester }}</span></td>
                                 <td>{{ "%.2f"|format(b.allocatedAmount) }} EGP</td>
+                                <td class="text-danger">{{ "%.2f"|format(b.spent_amount) }} EGP</td>
                                 <td class="fw-bold text-{{ 'success' if b.remainingBalance > 0 else 'danger' }}">
                                     {{ "%.2f"|format(b.remainingBalance) }} EGP
                                 </td>
@@ -84,12 +203,12 @@
 </div>
 
 <!-- Expense Audit Queue (FR-15) -->
-<div class="card shadow-sm border-0">
+<div class="card shadow-sm border-0 mb-4">
     <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>Expense Audit Queue</span>
         <div class="btn-group btn-group-sm">
             {% for st in ['Pending Audit', 'Approved', 'Rejected', 'All'] %}
-                <a href="{{ url_for('finance.audit_expenses', status=st) }}"
+                <a href="{{ url_for('finance.audit_expenses', status=st, semester=selected_semester, club_id=selected_club_id or '') }}"
                    class="btn btn-{{ 'dark' if status_filter == st else 'outline-dark' }}">
                     {{ st }}
                 </a>
@@ -103,7 +222,7 @@
                 <thead>
                     <tr>
                         <th>ID</th>
-                        <th>Club & Semester</th>
+                        <th>Club &amp; Semester</th>
                         <th>Category</th>
                         <th>Amount</th>
                         <th>Submitted</th>
@@ -124,7 +243,7 @@
                         <td class="fw-bold">{{ "%.2f"|format(exp.amount) }} EGP</td>
                         <td class="small">{{ exp.submissionDate }}</td>
                         <td>
-                            <a href="{{ url_for('static', filename=exp.receiptImagePath) }}"
+                            <a href="{{ url_for('finance.view_receipt', expense_id=exp.expenseID) }}"
                                target="_blank" class="btn btn-outline-primary btn-sm">
                                 Inspect Receipt
                             </a>
@@ -160,4 +279,9 @@
         {% endif %}
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='js/finance_charts.js') }}"></script>
 {% endblock %}
